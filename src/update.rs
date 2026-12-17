@@ -12,7 +12,7 @@ fn download(url: &str, max_bytes: u64) -> Result<Vec<u8>, &'static str> {
     let output = Command::new(r"C:\Windows\System32\curl.exe")
         .creation_flags(0x08000000)
         .args(["-q", "--proto", "=https", "--proto-redir", "=https", "-fsSL",
-            "--retry", "2", "--retry-max-time", "65", "--connect-timeout", "8", "--max-time", "50", "--max-filesize"])
+            "--retry", "2", "--retry-max-time", "65", "--connect-timeout", "20", "--max-time", "50", "--max-filesize"])
         .arg(max_bytes.to_string()).arg(url).output()
         .map_err(|_| "Не удалось запустить системный curl.")?;
     if !output.status.success() || output.stdout.len() as u64 > max_bytes {
@@ -27,7 +27,7 @@ fn update() -> Result<String, &'static str> {
     let bytes = download(&latest, 128)?;
     let version = std::str::from_utf8(&bytes).ok().and_then(|v| Version::parse(v.trim()).ok())
         .ok_or("Некорректная версия релиза.")?;
-    if version <= Version::parse(env!("CARGO_PKG_VERSION")).unwrap() {
+    if matches!(version.to_string().as_str(), "1.4.1" | "1.4.2") || version <= Version::parse(env!("CARGO_PKG_VERSION")).unwrap() {
         return Ok("Установлена последняя версия.".into());
     }
     *AVAILABLE.lock().unwrap() = Some(format!("Доступна версия {version}"));

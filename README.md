@@ -1,8 +1,12 @@
+**Русский** · [English](README.en.md)
+
 # Orbit Limits
 
-Orbit Limits показывает, сколько лимита Codex осталось у каждого аккаунта и когда он восстановится. В одной таблице видны оба периода — 5 часов и 7 дней. Рядом с процентами указаны местное время сброса и обратный отсчёт.
+[![Установщик](https://img.shields.io/badge/%D0%A3%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D1%89%D0%B8%D0%BA-2463EB?style=for-the-badge)](https://github.com/runovs/Orbit-Limits/releases/latest/download/Orbit-Limits-Setup.exe) [![Portable ZIP](https://img.shields.io/badge/Portable%20ZIP-354155?style=for-the-badge)](https://github.com/runovs/Orbit-Limits/releases/latest/download/Orbit-Limits-Portable.zip)
 
-[Скачать установщик](https://github.com/runovs/Orbit-Limits/releases/latest/download/Orbit-Limits-Setup.exe) · [Скачать Portable](https://github.com/runovs/Orbit-Limits/releases/latest/download/Orbit-Limits-Portable.zip) · [Все версии](https://github.com/runovs/Orbit-Limits/releases)
+[Все версии](https://github.com/runovs/Orbit-Limits/releases) · [Исходный код](src) · [MIT](LICENSE)
+
+Orbit Limits показывает, сколько лимита Codex осталось у каждого аккаунта и когда он восстановится. В одной таблице видны оба периода — 5 часов и 7 дней. Рядом с процентами указаны местное время сброса и обратный отсчёт.
 
 ![Orbit Limits в тёмной теме — остаток лимитов и время сброса для пяти профилей](docs/orbit.png)
 
@@ -16,6 +20,8 @@ Orbit Limits показывает, сколько лимита Codex остал�
 - **Настрой окно под себя.** Есть русский и английский языки, светлая и тёмная темы, а также отключаемый снег.
 
 ## Установка на Windows x64
+
+**Переход с предварительных сборок 1.4.1 и 1.4.2.** Один раз установи стабильную версию 1.0.0 вручную. Закрой Orbit и сохрани папку Data, если используешь Portable. Дальше обновления будут приходить автоматически.
 
 Установщик Orbit-Limits-Setup.exe создаёт ярлыки в меню «Пуск» и на рабочем столе. Для портативной версии распакуй Orbit-Limits-Portable.zip целиком. Файл portable.ini включает хранение настроек и дополнительных профилей в папке Data рядом с EXE. В этой папке есть данные авторизации, храни её приватно. Перед запуском другой версии закрой текущее окно Orbit. Запусти orbit-limits.exe рядом с WebView2Loader.dll. Нужны WebView2 Runtime и Codex CLI. Если Codex не найден, укажи путь к codex.exe в переменной среды ORBIT_CODEX_EXE.
 
