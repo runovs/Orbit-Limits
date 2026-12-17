@@ -1,0 +1,8 @@
+Data/
+Desktop/
+target/
+work/
+*.key
+*.exe
+*.zip
+auth.json

@@ -1,0 +1,388 @@
+#![windows_subsystem = "windows"]
+mod update;
+mod vault;
+use std::io::Read;
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
+use tiny_http::{Header, Request, Response, Server};
+
+
+const HOST: &str = "127.0.0.1:48263";
+const URL: &str = "http://127.0.0.1:48263";
+type Result<T> = std::result::Result<T, &'static str>;
+
+struct Codex {
+    child: Child,
+    input: Option<ChildStdin>,
+    output: Receiver<Value>,
+}
+
+impl Drop for Codex {
+    fn drop(&mut self) {
+        drop(self.input.take());
+        let _ = self.child.wait();
+    }
+}
+
+fn data_root() -> PathBuf {
+    let exe = std::env::current_exe().expect("application path");
+    let folder = exe.parent().unwrap();
+    if folder.join("portable.ini").is_file() {
+        return folder.join("Data");
+    }
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()).join("Orbit Limits")
+}
+
+fn codex_path() -> PathBuf {
+    if let Some(path) = std::env::var_os("ORBIT_CODEX_EXE") {
+        return PathBuf::from(path);
+    }
+    if let Some(path) = option_env!("ORBIT_INSTALLED_CLI") {
+        let installed = PathBuf::from(path);
+        if installed.is_file() { return installed; }
+    }
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths).filter(|dir| dir.is_absolute()) {
+            let candidate = dir.join("codex.exe");
+            if candidate.is_file() { return candidate; }
+        }
+    }
+    PathBuf::from("codex.exe")
+}
+
+impl Codex {
+    fn start(profile: &str) -> Result<Self> {
+        let executable = codex_path();
+        let mut command = Command::new(executable);
+        command.args(["app-server", "--listen", "stdio://"])
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        if profile != "current" {
+            let dir = data_root().join("profiles").join(profile);
+            std::fs::create_dir_all(&dir).map_err(|_| "Не удалось создать папку профиля.")?;
+            vault::protect(&dir)?;
+            let auth = dir.join("auth.json");
+            if auth.try_exists().map_err(|_| "Ошибка доступа к профилю.")? {
+                vault::protect(&auth)?;
+            }
+            command.env("CODEX_HOME", dir);
+            command.args(["-c", "cli_auth_credentials_store=file"]);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let mut child = command.spawn().map_err(|_| "Codex CLI не найден. Установи Codex или задай ORBIT_CODEX_EXE.")?;
+        let input = child.stdin.take().expect("piped stdin");
+        let stdout = child.stdout.take().expect("piped stdout");
+        let (send, output) = mpsc::sync_channel(32);
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(std::result::Result::ok) {
+                if let Ok(value) = serde_json::from_str(&line) {
+                    if send.send(value).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        let mut client = Self { child, input: Some(input), output };
+        client.call(1, "initialize", json!({
+            "clientInfo": {"name": "orbit_limits", "title": "Orbit Limits", "version": env!("CARGO_PKG_VERSION")}
+        }))?;
+        client.write(json!({"method": "initialized"}))?;
+        Ok(client)
+    }
+
+    fn write(&mut self, value: Value) -> Result<()> {
+        writeln!(self.input.as_mut().expect("open stdin"), "{value}").map_err(|_| "Codex завершил соединение.")
+    }
+
+    fn receive(&self, deadline: Instant) -> Result<Value> {
+        self.output.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|err| match err {
+                mpsc::RecvTimeoutError::Timeout => "Codex долго не отвечает.",
+                mpsc::RecvTimeoutError::Disconnected => "Codex завершил соединение.",
+            })
+    }
+
+    fn call(&mut self, id: u64, method: &str, params: Value) -> Result<Value> {
+        self.write(json!({"id": id, "method": method, "params": params}))?;
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let message = self.receive(deadline)?;
+            if message["id"].as_u64() == Some(id) {
+                return message.get("result").cloned().ok_or(match method {
+                    "account/rateLimits/read" => "Codex не вернул лимиты. Проверь вход и соединение.",
+                    "account/login/start" => "Codex не смог начать вход. Возможно, вход уже открыт.",
+                    _ => "Codex отклонил запрос.",
+                });
+            }
+        }
+    }
+}
+
+fn profile_details(profile: &str, email: &Value) -> Option<Value> {
+    use base64::Engine;
+    let home = if profile == "current" {
+        std::env::var_os("CODEX_HOME").map(PathBuf::from)
+            .or_else(|| std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join(".codex")))?
+    } else {
+        data_root().join("profiles").join(profile)
+    };
+    let auth: Value = serde_json::from_slice(&std::fs::read(home.join("auth.json")).ok()?).ok()?;
+    let payload = auth["tokens"]["id_token"].as_str()?.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload).ok()?;
+    let claims: Value = serde_json::from_slice(&bytes).ok()?;
+    if claims["email"].as_str()? != email.as_str()? { return None; }
+    Some(json!({"name":claims["name"],"picture":claims["picture"]}))
+}
+
+use std::sync::{Arc, LazyLock, Mutex};
+type Session = Arc<Mutex<Option<Codex>>>;
+static SESSIONS: LazyLock<Mutex<std::collections::HashMap<String,Session>>> =
+    LazyLock::new(Default::default);
+
+fn forget(profile: &str) {
+    SESSIONS.lock().unwrap().remove(profile);
+}
+
+fn snapshot(profile: &str) -> Result<Value> {
+    match LOGINS.lock().unwrap().get(profile).copied() {
+        Some(false) => return Ok(json!({"pending":true})),
+        Some(true) => return Err("Вход не завершён. Попробуй снова."),
+        None => {}
+    }
+    let session = SESSIONS.lock().unwrap().entry(profile.to_owned()).or_default().clone();
+    let mut guard = session.lock().unwrap();
+    if guard.is_none() { *guard = Some(Codex::start(profile)?); }
+    let result = read_limits(profile, guard.as_mut().unwrap());
+    if result.as_ref().map_or(true, |v| v.get("error").is_some()) {
+        *guard = None;
+    }
+    result
+}
+
+fn read_limits(profile: &str, codex: &mut Codex) -> Result<Value> {
+    let account = codex.call(2, "account/read", json!({"refreshToken": false}))?;
+    let account = &account["account"];
+    if account["type"] != "chatgpt" && account["email"].as_str().is_none() {
+        return Err("Для чтения лимитов нужен вход в Codex через аккаунт ChatGPT.");
+    }
+    let details = profile_details(profile, &account["email"]).unwrap_or(Value::Null);
+    let identity = json!({"email": account["email"], "plan": account["planType"],
+        "name":details["name"], "picture":details["picture"]});
+    match codex.call(3, "account/rateLimits/read", json!({})) {
+        Ok(result) => {
+            let categorized = &result["rateLimitsByLimitId"]["codex"];
+            let limits = if categorized.is_object() { categorized } else { &result["rateLimits"] };
+            let mut windows = serde_json::Map::new();
+            for key in ["primary", "secondary"] {
+                let window = &limits[key];
+                let label = match window["windowDurationMins"].as_i64() {
+                    Some(300) => "five",
+                    Some(10080) => "week",
+                    _ => continue,
+                };
+                if let Some(used) = window["usedPercent"].as_f64() {
+                    windows.insert(label.into(), json!({
+                        "remaining": 100.0 - used.clamp(0.0, 100.0),
+                        "reset": window["resetsAt"].as_i64()
+                    }));
+                }
+            }
+            Ok(json!({"identity": identity, "windows": windows}))
+        }
+        Err(error) => Ok(json!({"identity": identity, "error": error})),
+    }
+}
+
+static LOGINS: LazyLock<Mutex<std::collections::HashMap<String, bool>>> =
+    LazyLock::new(Default::default);
+
+static LOGIN_WORKERS: LazyLock<Mutex<std::collections::HashMap<String, std::thread::JoinHandle<()>>>> =
+    LazyLock::new(Default::default);
+
+fn stop_login(profile: &str) {
+    LOGINS.lock().unwrap().remove(profile);
+    let worker = LOGIN_WORKERS.lock().unwrap().remove(profile);
+    if let Some(worker) = worker { let _ = worker.join(); }
+}
+
+fn begin_login(profile: &str) -> Result<Value> {
+    let mut workers = LOGIN_WORKERS.lock().unwrap();
+    forget(profile);
+    let mut codex = Codex::start(profile)?;
+    let start = codex.call(2, "account/login/start", json!({"type": "chatgpt"}))?;
+    let url = start["authUrl"].as_str().filter(|url| url.starts_with("https://auth.openai.com/"))
+        .ok_or("Codex не вернул ссылку входа OpenAI.")?.to_owned();
+    let login_id = start["loginId"].clone();
+    let profile = profile.to_owned();
+    LOGINS.lock().unwrap().insert(profile.clone(), false);
+    let key = profile.clone();
+    let worker = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(300);
+        let mut success = false;
+        while Instant::now() < deadline {
+            if !LOGINS.lock().unwrap().contains_key(&profile) {
+                let _ = codex.write(json!({"id":3,"method":"account/login/cancel","params":{"loginId":login_id}}));
+                return;
+            }
+            let message = match codex.output.recv_timeout(Duration::from_millis(250)) {
+                Ok(value) => value,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(_) => break,
+            };
+            if message["method"] == "account/login/completed" && message["params"]["loginId"] == login_id {
+                success = message["params"]["success"] == true;
+                break;
+            }
+        }
+        let mut logins = LOGINS.lock().unwrap();
+        if !logins.contains_key(&profile) { return; }
+        if success {
+            logins.remove(&profile);
+        } else {
+            logins.insert(profile, true);
+        }
+    });
+    workers.retain(|_, handle| !handle.is_finished());
+    workers.insert(key,worker);
+    Ok(json!({"url": url}))
+}
+
+fn respond(req: Request, status: u16, kind: &str, body: String) {
+    let mut response = Response::from_string(body).with_status_code(status);
+    for (name, value) in [
+        ("Content-Type", kind),
+        ("Cache-Control", "no-store"),
+        ("X-Content-Type-Options", "nosniff"),
+        ("Referrer-Policy", "no-referrer"),
+        ("Content-Security-Policy", "default-src 'none'; script-src 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.googleusercontent.com https://*.openai.com https://*.oaistatic.com https://*.oaiusercontent.com https://*.gravatar.com https://*.githubusercontent.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"),
+    ] {
+        response.add_header(Header::from_bytes(name, value).expect("static header"));
+    }
+    let _ = req.respond(response);
+}
+
+fn handle(mut req: Request, token: &str) {
+    let header = |name: &'static str| req.headers().iter()
+        .find(|header| header.field.equiv(name))
+        .map(|header| header.value.as_str());
+    if header("Host") != Some(HOST) {
+        respond(req, 403, "text/plain", String::new());
+        return;
+    }
+    let path = req.url().split('?').next().unwrap_or("").to_owned();
+    match (req.method().as_str(), path.as_str()) {
+        ("GET", "/Manrope.ttf") => {
+            let mut response = Response::from_data(include_bytes!("Manrope.ttf").as_slice());
+            response.add_header(Header::from_bytes("Content-Type","font/ttf").unwrap());
+            let _ = req.respond(response);
+        }
+        ("GET", "/logo.png") => {
+            let mut response = Response::from_data(include_bytes!("logo.png").as_slice());
+            response.add_header(Header::from_bytes("Content-Type","image/png").unwrap());
+            let _ = req.respond(response);
+        }
+        ("GET", "/") => respond(req, 200, "text/html; charset=utf-8", include_str!("index.html").replace("ORBIT_VERSION",env!("CARGO_PKG_VERSION"))),
+        ("GET", "/orbit.css") => respond(req, 200, "text/css; charset=utf-8", include_str!("orbit.css").into()),
+        ("GET", "/orbit.js") => respond(req, 200, "text/javascript; charset=utf-8", include_str!("orbit.js").into()),
+        ("POST", _) if header("Origin") == Some(URL) && header("X-Orbit-Token") == Some(token) => {
+            let result = match path.split('/').collect::<Vec<_>>().as_slice() {
+                ["", "api", "avatar", "import"] => Ok(PHOTO_IMPORT.lock().unwrap().take().unwrap_or(json!({}))),
+                ["", "api", "vault", action] => {
+                    let mut body = Vec::new();
+                    match req.as_reader().take(524289).read_to_end(&mut body) {
+                        Ok(n) if n <= 524288 => vault::vault(action,body),
+                        _ => Err("Ошибка записи профилей."),
+                    }
+                }
+                ["", "api", "updates", "check"] => Ok(json!({"status":update::check()})),
+                ["", "api", "read", "current"] => snapshot("current"),
+                ["", "api", "read", profile] if valid_id(profile) => snapshot(profile),
+                ["", "api", "login", profile] if valid_id(profile) => begin_login(profile),
+                ["", "api", "logout", profile] if valid_id(profile) => {
+                    stop_login(profile);
+                    forget(profile);
+                    if !data_root().join("profiles").join(profile).join("auth.json").exists() {
+                        Ok(json!({}))
+                    } else { Codex::start(profile).and_then(|mut codex| codex.call(2, "account/logout", json!({}))) }
+                }
+                _ => Err("Неизвестный запрос."),
+            };
+            let body = result.map(|value| {
+                if value.is_null() { json!({}) } else { value }
+            }).unwrap_or_else(|error| json!({"error": error}));
+            respond(req, 200, "application/json; charset=utf-8", body.to_string());
+        }
+        _ => respond(req, 404, "text/plain", String::new()),
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    id.len() == 36 && id.bytes().enumerate().all(|(index, byte)| {
+        match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte),
+        }
+    })
+}
+
+unsafe extern "C" {
+    fn desktop(url: *const u16, data: *const u16);
+}
+
+// An optional local avatar import is consumed once by the authenticated window.
+static PHOTO_IMPORT: Mutex<Option<Value>> = Mutex::new(None);
+
+fn import_photo() {
+    let args: Vec<_> = std::env::args_os().collect();
+    if !(4..=5).contains(&args.len()) || args[1] != "--profile-image" { return; }
+    let Ok(bytes) = std::fs::read(&args[3]) else { return };
+    if bytes.len() > 10_485_760 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") { return; }
+    use base64::Engine;
+    let image = base64::engine::general_purpose::STANDARD.encode(bytes);
+    *PHOTO_IMPORT.lock().unwrap() = Some(json!({"name":args[2].to_string_lossy(),"image":image,"crop":args.get(4).map(|arg| arg.to_string_lossy())}));
+}
+
+fn main() {
+    import_photo();
+    let path = data_root().join("WebView");
+    std::fs::create_dir_all(&path).expect("WebView profile directory");
+    use std::os::windows::ffi::OsStrExt;
+    let data: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut random = [0; 32];
+    getrandom::getrandom(&mut random).expect("secure random bytes");
+    let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let url: Vec<u16> = format!("{URL}/#{token}").encode_utf16().chain([0]).collect();
+    let server = Server::http(HOST).expect("Orbit port unavailable");
+    std::thread::spawn(move || serve(server,token));
+    // Both strings outlive the native message loop.
+    unsafe { desktop(url.as_ptr(), data.as_ptr()); }
+}
+
+fn serve(server: Server, token: String) {
+    let (queue, tasks) = mpsc::sync_channel(16);
+    let tasks = std::sync::Arc::new(std::sync::Mutex::new(tasks));
+    for _ in 0..8 {
+        let tasks = tasks.clone();
+        let token = token.clone();
+        std::thread::spawn(move || loop {
+            let request = tasks.lock().expect("request queue").recv();
+            let Ok(request) = request else { break };
+            handle(request, &token);
+        });
+    }
+    for request in server.incoming_requests() {
+        if let Err(mpsc::TrySendError::Full(request)) = queue.try_send(request) {
+            respond(request, 503, "application/json; charset=utf-8", json!({"error": "Orbit занят. Попробуй чуть позже."}).to_string());
+        }
+    }
+}
+
+
+
