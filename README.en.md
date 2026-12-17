@@ -58,6 +58,12 @@ Connect the current Codex session or click **Add account** to sign in through Op
 
 **Moving from preview builds 1.4.1 or 1.4.2?** Install stable 1.2.0 manually once. Keep your portable Data folder private and in place.
 
+## Security
+
+Orbit verifies the Ed25519 signature of each in-app update before replacing the executable. The signature covers the version and the executable. If verification fails, Orbit stops the update.
+
+The Windows installers and Portable executables for 1.2.0 have no Authenticode signature. Windows may show an unknown publisher warning. Download builds from [GitHub Releases](https://github.com/runovs/Orbit-Limits/releases).
+
 ## Updates
 
 Orbit checks GitHub Releases on startup and every 10 minutes when enabled. After confirmation it verifies an Ed25519 signature before replacing the executable. Restart Orbit to use the new version. Dependency changes may require a new installer.
@@ -78,7 +84,7 @@ Use PowerShell 7, Rust stable for x86_64-pc-windows-gnu and LLVM-MinGW with clan
 
 ## Windows code signing
 
-After building, use `./sign.ps1 -Arch x64 -Thumbprint <certificate>` or select x86. Requires a trusted code signing certificate in CurrentUser/My, SignTool and NSIS. Generate Ed25519 update signatures only after Authenticode signing. ZIP files contain the signed executable. Signing alone cannot guarantee SmartScreen reputation.
+After building, use `./sign.ps1 -Arch x64 -Thumbprint <certificate>` or select x86. Requires a trusted code signing certificate in CurrentUser/My, SignTool and NSIS. Generate Ed25519 update signatures only after Authenticode signing. When building signed packages, include the signed executable in the ZIP. Signing alone cannot guarantee SmartScreen reputation.
 
 ## License
 
