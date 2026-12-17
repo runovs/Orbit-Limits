@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod cli;
 mod update;
+mod usage;
 mod monitor;
 mod vault;
 use std::io::Read;
@@ -149,19 +150,39 @@ impl Codex {
     }
 }
 
-fn profile_details(profile: &str, email: &Value) -> Option<Value> {
+fn current_efs(enable:bool)->Result<Value>{
+    use std::os::windows::fs::MetadataExt;
+    let unavailable=||Ok(json!({"state":"missing"}));
+    let Some(home)=codex_home() else{return unavailable()};
+    if !home.is_absolute() || !matches!(remote_host(),Ok(None)) ||
+       home.symlink_metadata().map_or(true,|m|m.file_attributes()&0x400!=0){return unavailable()}
+    let file=home.join("auth.json");
+    let Ok(meta)=file.symlink_metadata() else{return unavailable()};
+    if !meta.is_file() || meta.file_attributes()&0x400!=0{return unavailable()}
+    if meta.file_attributes()&0x4000!=0{return Ok(json!({"state":"encrypted"}))}
+    if !enable{return Ok(json!({"state":"plain"}))}
+    vault::protect(&file)?;
+    current_efs(false)
+}
+
+fn codex_home()->Option<PathBuf>{
+    std::env::var_os("CODEX_HOME").map(PathBuf::from)
+        .or_else(||std::env::var_os("USERPROFILE").map(|p|PathBuf::from(p).join(".codex")))
+}
+
+fn profile_claims(profile:&str)->Option<Value>{
     use base64::Engine;
-    let home = if profile == "current" {
-        std::env::var_os("CODEX_HOME").map(PathBuf::from)
-            .or_else(|| std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join(".codex")))?
-    } else {
-        data_root().join("profiles").join(profile)
-    };
+    let home=if profile=="current"{codex_home()?}else{data_root().join("profiles").join(profile)};
     let auth: Value = serde_json::from_slice(&std::fs::read(home.join("auth.json")).ok()?).ok()?;
     let payload = auth["tokens"]["id_token"].as_str()?.split('.').nth(1)?;
     let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload).ok()?;
     let claims: Value = serde_json::from_slice(&bytes).ok()?;
-    if claims["email"].as_str()? != email.as_str()? { return None; }
+    Some(claims)
+}
+
+fn profile_details(profile:&str,email:&Value)->Option<Value>{
+    let claims=profile_claims(profile)?;
+    if !claims["email"].as_str()?.eq_ignore_ascii_case(email.as_str()?){return None}
     Some(json!({"name":claims["name"],"picture":claims["picture"]}))
 }
 
@@ -323,6 +344,8 @@ fn handle(mut req: Request, token: &str) {
         ("GET", "/orbit.js") => respond(req, 200, "text/javascript; charset=utf-8", include_str!("orbit.js").into()),
         ("POST", _) if header("Origin") == Some(URL.as_str()) && header("X-Orbit-Token") == Some(token) => {
             let result = match path.split('/').collect::<Vec<_>>().as_slice() {
+                ["", "api", "efs", "status"] => current_efs(false),
+                ["", "api", "efs", "enable"] => current_efs(true),
                 ["", "api", "monitor", action] => {
                     let mut body=Vec::new();
                     match req.as_reader().take(65537).read_to_end(&mut body) {
@@ -330,7 +353,11 @@ fn handle(mut req: Request, token: &str) {
                         _=>Err("Invalid monitor configuration")
                     }
                 }
-                ["", "api", "avatar", "import"] => Ok(PHOTO_IMPORT.lock().unwrap().take().unwrap_or(json!({}))),
+                ["", "api", "avatar", "import"] => Ok(PHOTO_IMPORT.lock().unwrap().take().or_else(pending_avatar).unwrap_or(json!({}))),
+                ["", "api", "avatar", "saved"] => {
+                    let _=std::fs::remove_file(data_root().join("avatar-pending.dpapi"));
+                    Ok(json!({}))
+                }
                 ["", "api", "vault", action] => {
                     let mut body = Vec::new();
                     match req.as_reader().take(524289).read_to_end(&mut body) {
@@ -338,8 +365,14 @@ fn handle(mut req: Request, token: &str) {
                         _ => Err("Ошибка записи профилей."),
                     }
                 }
-                ["", "api", "updates", "progress"] => Ok(json!({"status":update::progress()})),
-                ["", "api", "updates", "check"] => Ok(json!({"status":update::check()})),
+                ["", "api", "usage", "local"] => Ok(usage::usage()),
+                ["", "api", "monitoring", "current"] => {
+                    let matched=if remote_host().ok().flatten().is_some(){false}else{
+                        profile_claims("current").and_then(|v|v["email"].as_str().map(monitor::contains_email)).unwrap_or(false)
+                    };
+                    Ok(json!({"matched":matched}))
+                }
+                ["", "api", "updates", action] => update::handle(action),
                 ["", "api", "read", "current"] => monitor::cached("current"),
                 ["", "api", "read", profile] if valid_id(profile) => monitor::cached(profile),
                 ["", "api", "login", profile] if valid_id(profile) => begin_login(profile),
@@ -377,6 +410,16 @@ unsafe extern "C" {
 
 // An optional local avatar import is consumed once by the authenticated window.
 static PHOTO_IMPORT: Mutex<Option<Value>> = Mutex::new(None);
+
+fn pending_avatar()->Option<Value>{
+    let file=data_root().join("avatar-pending.dpapi");
+    if std::fs::metadata(&file).ok()?.len()>15_000_000{return None}
+    let bytes=vault::transform(false,std::fs::read(file).ok()?).ok()?;
+    let request:Value=serde_json::from_slice(&bytes).ok()?;
+    let id=request["id"].as_str()?;
+    if !valid_id(id) || profile_claims(id)?["name"]!=request["name"]{return None}
+    Some(request)
+}
 
 fn import_photo() {
     let args: Vec<_> = std::env::args_os().collect();

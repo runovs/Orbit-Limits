@@ -5,8 +5,59 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-static AVAILABLE: Mutex<Option<String>> = Mutex::new(None);
-static LAST_CHECK: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+use serde_json::{json,Value};
+use std::sync::LazyLock;
+const REPO:&str=match option_env!("ORBIT_REPOSITORY"){Some(v)=>v,None=>"runovs/Orbit-Limits"};
+#[derive(Default)]
+struct State{
+    enabled:bool, checking:bool, installing:bool, installed:bool, next:Option<Instant>,
+    available:Option<Version>, error:Option<&'static str>
+}
+static STATE:LazyLock<Mutex<State>>=LazyLock::new(Default::default);
+fn state()->Value{
+    let s=STATE.lock().unwrap();
+    json!({"checking":s.checking,"installing":s.installing,"installed":s.installed,
+           "version":s.available.as_ref().map(ToString::to_string),"message":s.error})
+}
+pub fn handle(action:&str)->crate::Result<Value>{
+    static START:std::sync::Once=std::sync::Once::new();
+    if action=="status"{return Ok(state())}
+    if action=="install"{
+        let version={
+            let mut s=STATE.lock().unwrap();
+            if s.installing || s.installed || s.checking{return Err("Обновление уже выполняется.")}
+            let v=s.available.clone().ok_or("Обновлений нет.")?;
+            s.installing=true;s.error=None;v
+        };
+        let result=install(version);
+        let mut s=STATE.lock().unwrap();
+        s.installing=false;s.installed=result.is_ok();s.error=result.err();
+    }else if matches!(action,"enable"|"disable"){
+        let mut s=STATE.lock().unwrap();
+        s.enabled=action=="enable";
+        if s.enabled{s.next=None}else if !s.installing && !s.installed{s.available=None;s.error=None}
+        drop(s);
+        START.call_once(||{std::thread::spawn(||loop{
+            let check={
+                let mut s=STATE.lock().unwrap();
+                let due=s.enabled && !s.installing && !s.installed && s.next.is_none_or(|t|t<=Instant::now());
+                if due{s.checking=true;s.next=Some(Instant::now()+Duration::from_secs(600))}
+                due
+            };
+            if check{
+                let result=latest();
+                let mut s=STATE.lock().unwrap();
+                s.checking=false;
+                if s.enabled{match result{
+                    Ok(v)=>{s.available=v;s.error=None},
+                    Err(e)=>s.error=Some(e)
+                }}
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        });});
+    }else{return Err("Unknown update action")}
+    Ok(state())
+}
 
 fn download(url: &str, max_bytes: u64) -> Result<Vec<u8>, &'static str> {
     let output = Command::new(r"C:\Windows\System32\curl.exe")
@@ -21,16 +72,20 @@ fn download(url: &str, max_bytes: u64) -> Result<Vec<u8>, &'static str> {
     Ok(output.stdout)
 }
 
-fn update() -> Result<String, &'static str> {
-    let repo = option_env!("ORBIT_REPOSITORY").unwrap_or("runovs/Orbit-Limits");
+fn latest()->crate::Result<Option<Version>>{
+    let repo=REPO;
     let latest = format!("https://github.com/{repo}/releases/latest/download/version.txt");
     let bytes = download(&latest, 128)?;
     let version = std::str::from_utf8(&bytes).ok().and_then(|v| Version::parse(v.trim()).ok())
         .ok_or("Некорректная версия релиза.")?;
     if matches!(version.to_string().as_str(), "1.4.1" | "1.4.2") || version <= Version::parse(env!("CARGO_PKG_VERSION")).unwrap() {
-        return Ok("Установлена последняя версия.".into());
+        return Ok(None);
     }
-    *AVAILABLE.lock().unwrap() = Some(format!("Доступна версия {version}"));
+    Ok(Some(version))
+}
+
+fn install(version:Version)->crate::Result<()>{
+    let repo=REPO;
     let base = format!("https://github.com/{repo}/releases/download/v{version}");
     let asset = if cfg!(target_arch="x86") { "orbit-limits-x86" } else { "orbit-limits" };
     let signature = Signature::from_slice(&download(&format!("{base}/{asset}.sig"),64)?)
@@ -53,30 +108,5 @@ fn update() -> Result<String, &'static str> {
     let result = self_replace::self_replace(&path);
     let _ = std::fs::remove_file(path);
     result.map_err(|_| "Не удалось установить обновление.")?;
-    Ok(format!("Версия {version} установлена. Перезапусти Orbit."))
+    Ok(())
 }
-
-pub fn progress() -> Option<String> {
-    AVAILABLE.lock().unwrap().clone()
-}
-
-pub fn check() -> String {
-    let Ok(mut last) = LAST_CHECK.try_lock() else {
-        return AVAILABLE.lock().unwrap().clone().unwrap_or_else(|| "Проверяю GitHub Releases…".into());
-    };
-    if let Some((at,status)) = &*last {
-        if status.starts_with("Версия ") || at.elapsed() < Duration::from_secs(300) { return status.clone(); }
-    }
-    let result = update();
-    let success = result.is_ok();
-    let status = result.unwrap_or_else(|error| {
-        if let Some(version) = AVAILABLE.lock().unwrap().as_ref() {
-            return format!("{version} · {error}");
-        }
-        error.to_owned()
-    });
-    *AVAILABLE.lock().unwrap() = None;
-    *last = success.then(|| (Instant::now(),status.clone()));
-    status
-}
-

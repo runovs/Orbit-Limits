@@ -30,10 +30,12 @@ static void fail() {
     DestroyWindow(window);
 }
 
+static HWND cover=nullptr;
 static void resize() {
     RECT bounds;
     GetClientRect(window,&bounds);
     if(controller) controller->put_Bounds(bounds);
+    if(cover) SetWindowPos(cover,HWND_TOP,0,0,bounds.right,bounds.bottom,SWP_NOACTIVATE);
 }
 
 // Callback instances have static storage for the lifetime of the app.
@@ -53,7 +55,7 @@ static struct Popup : Handler<ICoreWebView2NewWindowRequestedEventHandler> {
         args->put_Handled(TRUE);
         LPWSTR url=nullptr;
         if(SUCCEEDED(args->get_Uri(&url)) && url) {
-            if(wcsstr(url,L"https://auth.openai.com/")==url)
+            if(wcsstr(url,L"https://auth.openai.com/")==url || lstrcmpW(url,L"https://github.com/runovs/Orbit-Limits")==0)
                 ShellExecuteW(window,L"open",url,nullptr,nullptr,SW_SHOW);
             CoTaskMemFree(url);
         }
@@ -61,6 +63,35 @@ static struct Popup : Handler<ICoreWebView2NewWindowRequestedEventHandler> {
     }
 } popup;
 
+__CRT_UUID_DECL(ICoreWebView2NavigationCompletedEventHandler,0xd33a35bf,0x1c49,0x4f98,0x93,0xab,0x00,0x6e,0x05,0x33,0xfe,0x1c)
+static bool loading=true;
+static void reveal(){
+    if(!loading)return;
+    loading=false;
+    KillTimer(window,42);KillTimer(window,43);
+    if(cover){DestroyWindow(cover);cover=nullptr;}
+}
+__CRT_UUID_DECL(ICoreWebView2WebMessageReceivedEventHandler,0x57213f19,0x00e6,0x49fa,0x8e,0x07,0x89,0x8e,0xa0,0x1e,0xcb,0xd2)
+static struct Painted : Handler<ICoreWebView2WebMessageReceivedEventHandler>{
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*,ICoreWebView2WebMessageReceivedEventArgs* args) override {
+        LPWSTR msg=nullptr;
+        if(SUCCEEDED(args->TryGetWebMessageAsString(&msg)) && msg){
+            if(loading && !lstrcmpW(msg,L"orbit-painted"))SetTimer(window,43,32,nullptr);
+            CoTaskMemFree(msg);
+        }
+        return S_OK;
+    }
+} painted;
+static struct Loaded : Handler<ICoreWebView2NavigationCompletedEventHandler> {
+    HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*,ICoreWebView2NavigationCompletedEventArgs* args) override {
+        if(!loading)return S_OK;
+
+        BOOL ok=FALSE;
+        args->get_IsSuccess(&ok);
+        if(ok) SetTimer(window,43,1500,nullptr); else fail();
+        return S_OK;
+    }
+} loaded;
 static struct Ready : Handler<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler> {
     HRESULT STDMETHODCALLTYPE Invoke(HRESULT result, ICoreWebView2Controller* value) override {
         if(FAILED(result)||!value) { fail(); return S_OK; }
@@ -75,8 +106,10 @@ static struct Ready : Handler<ICoreWebView2CreateCoreWebView2ControllerCompleted
         EventRegistrationToken token{};
         view->add_NewWindowRequested(&popup,&token);
         resize();
-        view->Navigate(dashboard);
+        view->add_WebMessageReceived(&painted,&token);
         controller->put_IsVisible(TRUE);
+        resize();
+        if(FAILED(view->add_NavigationCompleted(&loaded,&token)) || FAILED(view->Navigate(dashboard))) fail();
         return S_OK;
     }
 } ready;
@@ -95,7 +128,36 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         return 0;
     }
     switch(msg) {
+        case WM_ERASEBKGND:
+            if(loading)return 1;
+            break;
+        case WM_PAINT:
+            if(loading){
+                PAINTSTRUCT ps{};
+                auto dc=BeginPaint(hwnd,&ps);
+                RECT r;GetClientRect(hwnd,&r);
+                int x=r.right/2,y=r.bottom/2;
+                auto scale=[&](int n){return MulDiv(n,orbitDpi(hwnd),96);};
+                SetDCBrushColor(dc,RGB(24,24,24));
+                FillRect(dc,&ps.rcPaint,(HBRUSH)GetStockObject(DC_BRUSH));
+                DrawIconEx(dc,x-scale(36),y-scale(66),(HICON)GetClassLongPtrW(hwnd,GCLP_HICON),scale(72),scale(72),0,nullptr,DI_NORMAL);
+                auto font=CreateFontW(-scale(21),0,0,0,600,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+                auto prev=SelectObject(dc,font);
+                SetTextAlign(dc,TA_CENTER);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(244,244,244));
+                TextOutW(dc,x,y+scale(10),L"Orbit Limits",12);
+                SelectObject(dc,prev);DeleteObject(font);
+                for(int i=0;i<3;i++){
+                    int cx=x+scale((i-1)*13),cy=y+scale(56);
+                    SetDCBrushColor(dc,(GetTickCount64()/240)%3==i?RGB(116,204,255):RGB(68,79,90));
+                    SelectObject(dc,GetStockObject(NULL_PEN));SelectObject(dc,GetStockObject(DC_BRUSH));
+                    Ellipse(dc,cx-scale(3),cy-scale(3),cx+scale(3),cy+scale(3));
+                }
+                EndPaint(hwnd,&ps);return 0;
+            }
+            break;
         case WM_TIMER:
+            if(wp==43){reveal();return 0;}
+            if(wp==42 && loading)InvalidateRect(cover?cover:hwnd,nullptr,FALSE);
             if(wp==41 && view && IsWindowVisible(hwnd) && !IsIconic(hwnd)) view->PostWebMessageAsString(L"tick");
             return 0;
         case WM_CLOSE:
@@ -143,8 +205,13 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     return DefWindowProcW(hwnd,msg,wp,lp);
 }
 
+static LRESULT CALLBACK splashEvents(HWND h,UINT m,WPARAM w,LPARAM l){
+    if(m==WM_PAINT||m==WM_ERASEBKGND)return events(h,m,w,l);
+    return DefWindowProcW(h,m,w,l);
+}
 extern "C" void desktop(const wchar_t* url,const wchar_t* data) {
     dashboard=url;
+    SetEnvironmentVariableW(L"WEBVIEW2_DEFAULT_BACKGROUND_COLOR",L"FF181818");
     auto setDpi=reinterpret_cast<decltype(&SetProcessDpiAwarenessContext)>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"SetProcessDpiAwarenessContext"));
     if(!setDpi || !setDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) SetProcessDPIAware();
     CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
@@ -154,7 +221,7 @@ extern "C" void desktop(const wchar_t* url,const wchar_t* data) {
     cls.lpszClassName=L"OrbitLimitsDesktop";
     cls.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));
     cls.hIcon=LoadIconW(cls.hInstance,MAKEINTRESOURCEW(1));
-    cls.hbrBackground=(HBRUSH)GetStockObject(BLACK_BRUSH);
+    cls.hbrBackground=CreateSolidBrush(RGB(24,24,24));
     RegisterClassW(&cls);
     POINT cursor{};
     GetCursorPos(&cursor);
@@ -166,15 +233,21 @@ extern "C" void desktop(const wchar_t* url,const wchar_t* data) {
     const int dpi = orbitDpi();
     const int width = std::min<int>(MulDiv(1120,dpi,96),availableWidth*95/100);
     const int height = std::min<int>(MulDiv(790,dpi,96),availableHeight*94/100);
-    window=CreateWindowW(cls.lpszClassName,L"Orbit Limits",WS_OVERLAPPEDWINDOW|WS_VISIBLE,
+    window=CreateWindowW(cls.lpszClassName,L"Orbit Limits",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
         area.left+(availableWidth-width)/2,area.top+(availableHeight-height)/2,width,height,nullptr,nullptr,cls.hInstance,nullptr);
+    cls.lpszClassName=L"OrbitSplash";
+    cls.lpfnWndProc=splashEvents;
+    RegisterClassW(&cls);
+    cover=CreateWindowW(cls.lpszClassName,L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,0,0,width,height,window,nullptr,cls.hInstance,nullptr);
+    SetTimer(window,42,240,nullptr);
     SetTimer(window,41,1000,nullptr);
     taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
-    if(installTray() && wcsstr(GetCommandLineW(),L" --tray")) ShowWindow(window,SW_HIDE);
+    bool startHidden=installTray() && wcsstr(GetCommandLineW(),L" --tray");
     BOOL dark = TRUE;
     if(FAILED(DwmSetWindowAttribute(window,20,&dark,sizeof(dark)))) DwmSetWindowAttribute(window,19,&dark,sizeof(dark));
     COLORREF caption = RGB(24,24,24);
     DwmSetWindowAttribute(window,35,&caption,sizeof(caption));
+    if(!startHidden){ShowWindow(window,SW_SHOW);UpdateWindow(window);if(cover)UpdateWindow(cover);}
     if(FAILED(CreateCoreWebView2EnvironmentWithOptions(nullptr,data,nullptr,&environment))) fail();
     MSG msg{};
     while(GetMessageW(&msg,nullptr,0,0)>0) { TranslateMessage(&msg); DispatchMessageW(&msg); }

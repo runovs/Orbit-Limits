@@ -14,6 +14,8 @@ Orbit Limits is a Windows desktop app for comparing Codex usage across accounts.
 
 *The screenshot uses fictional profiles, generated portraits and sample limits.*
 
+In 1.2.0, drag profiles or use their context menu to reorder them. Streamer mode defaults to on. Token statistics use local Codex logs across accounts on this computer. Quota usage requires two readings within an hour. System settings offer EFS encryption for the current Codex sign-in file. Back up your EFS key and check the status after signing in again. Programs running as the owner can still read the file.
+
 ## Compare accounts
 
 - Sort by either period or choose both to rank accounts by the smaller of their two remaining percentages.
@@ -54,11 +56,11 @@ Choose **Windows Setup** for shortcuts or extract the entire **Portable ZIP** in
 
 Connect the current Codex session or click **Add account** to sign in through OpenAI. Usage refreshes every 1–60 seconds depending on your settings. Orbit slows down requests after errors.
 
-**Moving from preview builds 1.4.1 or 1.4.2?** Install stable 1.0.0 manually once. Keep your portable Data folder private and in place.
+**Moving from preview builds 1.4.1 or 1.4.2?** Install stable 1.2.0 manually once. Keep your portable Data folder private and in place.
 
 ## Updates
 
-Orbit checks GitHub Releases on startup and every six hours, retrying after 15 minutes on failure. It verifies an Ed25519 signature before replacing the executable. Restart Orbit to use the new version. Dependency changes may require a new installer.
+Orbit checks GitHub Releases on startup and every 10 minutes when enabled. After confirmation it verifies an Ed25519 signature before replacing the executable. Restart Orbit to use the new version. Dependency changes may require a new installer.
 
 Each release includes version.txt, orbit-limits.exe and orbit-limits.sig. The signed message consists of the UTF-8 string “Orbit Limits X.Y.Z”, a line feed and the executable bytes. Forks should set ORBIT_REPOSITORY at build time and replace src/release.pub with their own public key.
 

@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Orbit Limits</title>
+<link rel="preload" href="/Manrope.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="/orbit.css">
 <script src="/orbit.js" defer></script>
 </head>
@@ -101,9 +102,9 @@
   <path d="M12 17h.01" />
   <path d="M16 17h.01" />
 </svg>
-7 дней</button></nav>
+7 дней</button><button data-sort="manual"><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V4L3 8M7 4l4 4m6-4v16l4-4m-4 4-4-4"/></svg>Вручную</button></nav>
 <section class="board">
-<div class="row heading"><span>№</span><span>Аккаунт</span><span>5 часов · сброс</span><span>7 дней · сброс</span></div>
+<div class="row heading" hidden><span>№</span><span>Аккаунт</span><span>5 часов · сброс</span><span>7 дней · сброс</span></div>
 <div id="cards"></div></section>
 <p id="notice" role="status"></p><template id="people"><svg aria-hidden="true" class="pic users"
   xmlns="http://www.w3.org/2000/svg"
@@ -139,7 +140,7 @@
   <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
 </svg>
 <span></span></button>
-<button role="menuitem" id="rename"><svg aria-hidden="true" class="pic"
+<button role="menuitem" id="moveUp"><span aria-hidden="true">↑</span>Выше</button><button role="menuitem" id="moveDown"><span aria-hidden="true">↓</span>Ниже</button><button role="menuitem" id="rename"><svg aria-hidden="true" class="pic"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
   height="24"
@@ -375,7 +376,7 @@ English</button></div>
 </svg>
 <span id="effectSpeed">Скорость снега</span> <output id="rate"></output><input type="range" min="0.25" max="3" step="0.25" id="speed"></label>
 </div></div></section>
-<h3>Уведомления</h3><section class="group"><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20h4"/></svg>Мало лимита<input type="checkbox" role="switch" id="low"></label><label><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 19 19 5"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg>Порог предупреждения<output id="thresholdText"></output><input id="threshold" type="range" min="1" max="99" value="20"></label><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v6h6M4 10a8 8 0 1 1 2 8"/></svg>Лимит восстановился<input type="checkbox" role="switch" id="resetAlerts"></label></section><h3>Система</h3><section class="group"><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>Запускать с Windows<input type="checkbox" role="switch" id="startup"></label><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10V4h18v6M3 14h5l2 3h4l2-3h5v6H3z"/></svg>При закрытии сворачивать в трей<input type="checkbox" role="switch" id="tray"></label><p id="systemError" role="status"></p></section><h3>Обновления</h3><section class="group">
+<h3>Уведомления</h3><section class="group"><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20h4"/></svg>Мало лимита<input type="checkbox" role="switch" id="low"></label><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v6h6M4 10a8 8 0 1 1 2 8"/></svg>Лимит восстановился<input type="checkbox" role="switch" id="resetAlerts"></label><label><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 19 19 5"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg>Порог предупреждения<output id="thresholdText"></output><input id="threshold" type="range" min="1" max="99" value="20"></label></section><h3>Система</h3><section class="group"><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>Запускать с Windows<input type="checkbox" role="switch" id="startup"></label><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10V4h18v6M3 14h5l2 3h4l2-3h5v6H3z"/></svg>При закрытии сворачивать в трей<input type="checkbox" role="switch" id="tray"></label><div id="efsBox"><span id="efsStatus" role="status"></span><button type="button" class="button" id="efsEnable" hidden></button></div><p id="systemError" role="status"></p></section><h3>Обновления</h3><section class="group">
 <label><svg aria-hidden="true" class="pic clock"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -406,13 +407,15 @@ English</button></div>
   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
   <path d="m7 10 5 5 5-5" />
 </svg>
-Автообновление Orbit<input type="checkbox" id="updates" role="switch"></label></section><footer>
-<p class="form-tip">Orbit Limits · ORBIT_VERSION</p>
+Проверять обновления Orbit<input type="checkbox" id="updates" role="switch"></label></section><footer>
+<p class="form-tip"><a id="repoLink" href="https://github.com/runovs/Orbit-Limits" target="_blank" rel="noopener noreferrer" title="GitHub">Orbit Limits · ORBIT_VERSION ↗</a></p>
 <p id="updateStatus" role="status"></p></footer>
+<button class="button primary" id="updateNow" hidden>Обновить сейчас</button>
 </dialog><dialog id="stats"><div class="dialog-head"><h2>Статистика</h2><button class="icon" aria-label="Закрыть" id="statsClose">×</button></div>
-<div class="period"><select id="statsAccount" aria-label="Аккаунт"></select><div><button data-days="1">24 ч</button><button data-days="7">7 дней</button><button data-days="30">30 дней</button></div></div>
+<div class="period"><b id="deviceLabel">Этот компьютер</b><select id="statsAccount" aria-label="Аккаунт"></select><div><button data-days="1">24 ч</button><button data-days="7">7 дней</button><button data-days="30">30 дней</button></div></div>
+<div class="usageTabs"><button id="tokenTab">Токены на ПК</button><button id="limitTab">Лимиты профиля</button></div>
 <div id="metrics"></div><div id="chart"></div><div class="legend"><span>5 часов</span><span>7 дней</span></div>
-<p class="hint">График показывает остаток в процентах. Расход — сумма зафиксированных снижений в процентных пунктах. Пропущенные периоды не учитываются.</p>
-</dialog></body>
+<p class="hint" id="tokenHint">Токены из журналов Codex на этом ПК по всем аккаунтам. Это не проценты лимита.</p><p class="hint" id="limitHint">График показывает остаток в процентах. Расход — сумма зафиксированных снижений в процентных пунктах. Пропущенные периоды не учитываются.</p>
+</dialog><aside id="updateToast" hidden role="status"><div><img src="/logo.png" width="38" alt=""><div><strong id="toastTitle"></strong><p id="toastBody"></p></div></div><div class="toastBtns"><button id="later">Позже</button><button id="installUpdate">Обновить</button></div></aside></body>
 </html>
 

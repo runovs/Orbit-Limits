@@ -220,3 +220,9 @@ mod tests {
         assert_eq!(m.history["current"]["points"].as_array().unwrap().len(),4);
     }
 }
+
+pub fn contains_email(email:&str)->bool{
+    let m=STATE.lock().unwrap();
+    m.active.iter().any(|id|m.live.get(id).and_then(|v|v["identity"]["email"].as_str()).or_else(||m.history[id]["email"].as_str())
+        .is_some_and(|e|e.eq_ignore_ascii_case(email)))
+}

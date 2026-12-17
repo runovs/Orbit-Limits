@@ -1,0 +1,97 @@
+use serde_json::{json,Value};
+use std::collections::{BTreeMap,HashMap};
+use std::io::{BufRead,BufReader,Seek,SeekFrom};
+use std::path::{Path,PathBuf};
+use std::sync::{LazyLock,Mutex};
+use std::time::{Duration,Instant,SystemTime};
+
+#[derive(Default)]
+struct Log {
+    offset:u64,
+    total:u64,
+    hourly:BTreeMap<String,u64>,
+}
+impl Log {
+    fn event(&mut self, line:&[u8]){
+        let Ok(v)=serde_json::from_slice::<Value>(line) else{return};
+        if v["type"]!="event_msg" || v["payload"]["type"]!="token_count"{return}
+        let Some(hour)=v["timestamp"].as_str().and_then(|s|s.get(..13)) else{return};
+        let info=&v["payload"]["info"];
+        let Some(total)=info["total_token_usage"]["total_tokens"].as_u64() else{return};
+        if total==self.total{return}
+        let delta=if self.total==0 || total<self.total{
+            info["last_token_usage"]["total_tokens"].as_u64().unwrap_or(total)
+        }else{total-self.total};
+        self.total=total;
+        if delta>0{*self.hourly.entry(hour.to_string()).or_default()+=delta;}
+    }
+    fn scan(&mut self,path:&Path){
+        let Ok(file)=std::fs::File::open(path) else{return};
+        let Ok(meta)=file.metadata() else{return};
+        if meta.len()<self.offset{*self=Log::default()}
+        if meta.len()==self.offset{return}
+        let mut reader=BufReader::with_capacity(128*1024,file);
+        if reader.seek(SeekFrom::Start(self.offset)).is_err(){return}
+        let mut buf=Vec::new();
+        loop{
+            buf.clear();
+            let Ok(n)=reader.read_until(b'\n',&mut buf) else{break};
+            if n==0 || buf.last()!=Some(&b'\n'){break}
+            self.offset+=n as u64;
+            if buf.len()<65536 && buf[..buf.len().min(250)].windows(13).any(|s|s==b"\"token_count\""){
+                self.event(&buf);
+            }
+        }
+    }
+}
+fn discover(dir:&Path,depth:u8,files:&mut Vec<PathBuf>){
+    let Ok(entries)=std::fs::read_dir(dir) else{return};
+    for entry in entries.flatten(){
+        let Ok(ty)=entry.file_type() else{continue};
+        let p=entry.path();
+        if ty.is_dir() && depth<4 {discover(&p,depth+1,files)}
+        else if ty.is_file() && p.extension().is_some_and(|x|x=="jsonl") && entry.metadata().ok().and_then(|m|m.modified().ok())
+            .is_some_and(|t|SystemTime::now().duration_since(t).unwrap_or_default()<Duration::from_secs(31*86400)){files.push(p)}
+    }
+}
+#[derive(Default)]
+struct Index{logs:HashMap<PathBuf,Log>,at:Option<Instant>,summary:Value}
+static INDEX:LazyLock<Mutex<Index>>=LazyLock::new(Default::default);
+pub fn usage()->Value{
+    let mut index=INDEX.lock().unwrap();
+    if index.at.is_some_and(|t|t.elapsed()<Duration::from_secs(45)){return index.summary.clone()}
+    let Some(home)=crate::codex_home() else{return json!({"hours":[]})};
+    let mut files=Vec::new();
+    for dir in ["sessions","archived_sessions"]{discover(&home.join(dir),0,&mut files)}
+    files.sort();
+    let mut known=std::collections::HashSet::new();
+    let mut hours=BTreeMap::new();
+    for path in files{
+        if !known.insert(path.file_name().unwrap().to_owned()){continue}
+        let log=index.logs.entry(path.clone()).or_default();
+        log.scan(&path);
+        for (k,v) in &log.hourly{*hours.entry(k.clone()).or_insert(0u64)+=v}
+    }
+    index.at=Some(Instant::now());
+    index.summary=json!({"hours":hours});
+    index.summary.clone()
+}
+#[cfg(test)]
+mod tests{
+    #[test]
+    fn ledger(){
+        let mut log=super::Log::default();
+        for n in [10,10,16,16,3]{
+            let v=serde_json::json!({"timestamp":"2026-12-17T10:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":n}}}});
+            log.event(v.to_string().as_bytes());
+        }
+        assert_eq!(log.hourly.values().sum::<u64>(),19);
+    }
+    #[test]
+    #[ignore="requires local Codex sessions"]
+    fn local_totals(){
+        let v=super::usage();
+        assert!(!v["hours"].as_object().unwrap().is_empty());
+        assert_eq!(v,super::usage());
+    }
+}

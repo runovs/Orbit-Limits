@@ -99,7 +99,10 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         protect(&dir).unwrap();
         let file = dir.join("auth.json");
-        std::fs::write(&file,b"test").unwrap();
+        let marker = br#"{"access_token":"synthetic-only-not-a-credential"}"#;
+        std::fs::write(&file,marker).unwrap();
+        // Windows transparently decrypts EFS for the owner.
+        assert_eq!(std::fs::read(&file).unwrap(),marker);
         assert_ne!(file.metadata().unwrap().file_attributes() & 0x4000,0);
         std::fs::remove_file(file).unwrap();
         std::fs::remove_dir(dir).unwrap();

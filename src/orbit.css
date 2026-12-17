@@ -244,8 +244,8 @@ dialog[open]::backdrop {animation:veil .26s var(--ease)}
 #settings.leaving::backdrop {animation:clearVeil .2s ease-in forwards}
 @keyframes openPanel {from{opacity:0;transform:translateY(14px) scale(.965)}to{opacity:1;transform:none}}
 @keyframes closePanel {to{opacity:0;transform:translateY(8px) scale(.975)}}
-@keyframes veil {from{opacity:0;backdrop-filter:blur(0)}}
-@keyframes clearVeil {to{opacity:0;backdrop-filter:blur(0)}}
+@keyframes veil {from{opacity:0}}
+@keyframes clearVeil {to{opacity:0}}
 @media(prefers-reduced-motion:reduce){dialog::backdrop {animation:none!important}}
 #settings input[type=checkbox] {width:33px;height:15px;background:#787f88;overflow:visible}
 #settings input[type=checkbox]::before {width:17px;height:17px;background:var(--surface);border:2px solid #878f98;margin:-3px 0 0 -2px;box-shadow:none}
@@ -395,3 +395,39 @@ header img {border-radius:0}
 .legend span+span:before {background:#21b59d}
 #stats .hint {margin:16px 0 0}
 @media(max-width:520px){#stats {padding:14px}.metric {padding:9px}.metric strong {font-size:16px}#metrics{gap:5px}#settings label{font-size:13px}#threshold{max-width:24vw}}
+[hidden],#local[hidden],#stats [hidden],#updateToast[hidden]{display:none!important}
+#cards .row[draggable=true]{cursor:grab;transition:opacity .15s,background .15s}
+.row.moving{opacity:.42}
+#cards .row.dropHere{box-shadow:inset 0 2px #519df9;background:#519df910}
+#actions #moveUp span,#actions #moveDown span{width:18px;text-align:center;margin-right:11px;font-size:17px;line-height:1}
+#updateToast{position:fixed;z-index:50;bottom:22px;left:22px;width:min(342px,calc(100vw - 44px));padding:17px;background:#232426f5;color:#f6f7f8;border-radius:20px;border:1px solid #ffffff1b;box-shadow:0 12px 48px #0005;backdrop-filter:blur(16px);animation:toastIn .35s cubic-bezier(.2,.8,.2,1)}
+.light #updateToast{background:#fffffff5;color:#20232b;border-color:#0001;box-shadow:0 10px 38px #1232}
+#updateToast>div{display:flex;align-items:center;gap:12px}
+#updateToast strong{font-size:14px}
+#updateToast p{font-size:12px;color:var(--muted);margin:5px 0 0}
+.toastBtns{justify-content:flex-end;margin-top:15px}
+.toastBtns button,#settings #updateNow,.usageTabs button{border:0;background:#8882;color:inherit;padding:9px 16px;font-weight:600;border-radius:12px;font-size:13px}
+#updateToast #installUpdate,#settings #updateNow{background:#267bea;color:white}
+#settings #updateNow{display:block;width:100%;margin-top:8px}
+.toastBtns button:hover,#settings #updateNow:hover{filter:brightness(1.13)}
+@keyframes toastIn{from{transform:translateY(16px) scale(.96);opacity:0}}
+.usageTabs{display:flex;gap:5px;margin-bottom:16px}
+.usageTabs button{background:transparent;color:var(--muted)}
+.usageTabs button[aria-pressed=true]{color:var(--text);background:#8882}
+#deviceLabel,.barTitle{font-size:13px;color:var(--muted);font-weight:500}
+.bars{display:flex;align-items:stretch;gap:clamp(2px,.55vw,8px);height:174px;background:repeating-linear-gradient(0deg,#8882 0 1px,transparent 1px 25%);margin:14px 12px 26px}
+.barColumn{flex:1;min-width:0;position:relative;background:none;border:0;padding:0;display:flex;align-items:flex-end;justify-content:center}
+.barColumn small{position:absolute;top:calc(100% + 6px);color:var(--muted);font-size:11px;white-space:nowrap}
+.barFill{display:block;width:100%;max-width:48px;background:#579ef6;border-radius:5px 5px 0 0;transition:filter .15s;min-height:1px}
+.barFill.peak{background:#21b59d}
+.barColumn:hover .barFill,.barColumn:focus .barFill{filter:brightness(1.25)}
+@media(max-width:480px){.usageTabs button{padding:9px}.bars{gap:2px}.barFill{border-radius:3px 3px 0 0}}
+
+#repoLink{color:inherit;text-decoration:none;transition:color .18s}
+#repoLink:hover,#repoLink:focus-visible{color:#529fff;text-decoration:underline;text-underline-offset:3px}
+#efsBox{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--line);font-size:12px;color:var(--muted);line-height:1.55}
+#efsEnable{margin-left:auto;flex-shrink:0}
+
+#settings.prepared:not([open]){display:block;position:fixed;visibility:hidden;pointer-events:none}
+#settings[open]::backdrop{animation:none;backdrop-filter:blur(3px)}
+body:has(#settings[open])  .winter-snow::before,body:has(#settings[open]) .winter-snow::after,body:has(#settings[open]) #storm i{animation-play-state:paused}
