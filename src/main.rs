@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod cli;
 mod update;
 mod monitor;
 mod vault;
@@ -62,23 +63,6 @@ fn local_root() -> PathBuf {
     PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()).join("Orbit Limits")
 }
 
-fn codex_path() -> PathBuf {
-    if let Some(path) = std::env::var_os("ORBIT_CODEX_EXE") {
-        return PathBuf::from(path);
-    }
-    if let Some(path) = option_env!("ORBIT_INSTALLED_CLI") {
-        let installed = PathBuf::from(path);
-        if installed.is_file() { return installed; }
-    }
-    if let Some(paths) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&paths).filter(|dir| dir.is_absolute()) {
-            let candidate = dir.join("codex.exe");
-            if candidate.is_file() { return candidate; }
-        }
-    }
-    PathBuf::from("codex.exe")
-}
-
 impl Codex {
     fn start(profile: &str) -> Result<Self> {
         let mut command = if let Some(host) = remote_host()? {
@@ -92,7 +76,7 @@ impl Codex {
             let mut ssh = Command::new(ssh_path);
             ssh.args(["-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oForwardAgent=no", "-oClearAllForwardings=yes", "-oConnectTimeout=8", &host, "codex"]);
             ssh
-        } else { Command::new(codex_path()) };
+        } else { Command::new(cli::resolve().ok_or("Codex CLI не найден. Установи Codex или задай ORBIT_CODEX_EXE.")?) };
         command.args(["app-server", "--listen", "stdio://"])
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         if profile != "current" {
@@ -111,7 +95,12 @@ impl Codex {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x08000000);
         }
-        let mut child = command.spawn().map_err(|_| "Codex CLI не найден. Установи Codex или задай ORBIT_CODEX_EXE.")?;
+        let mut child = command.spawn().map_err(|e| match e.raw_os_error() {
+            Some(2 | 3) => "Не найден файл запуска. Проверь ORBIT_CODEX_EXE или путь к SSH.",
+            Some(5 | 740) => "Windows запретила запуск Codex или SSH.",
+            Some(193 | 216) => "Версия Codex или SSH несовместима с этой Windows.",
+            _ => "Не удалось запустить Codex или SSH.",
+        })?;
         let input = child.stdin.take().expect("piped stdin");
         let stdout = child.stdout.take().expect("piped stdout");
         let (send, output) = mpsc::sync_channel(32);

@@ -4,6 +4,10 @@ const $ = id => document.getElementById(id);
 const preferred = localStorage.getItem('orbit.lang');
 let lang = ['ru','en'].includes(preferred) ? preferred : (navigator.language.toLowerCase().startsWith('ru') ? 'ru' : 'en');
 const labels = {
+  "Не найден файл запуска. Проверь ORBIT_CODEX_EXE или путь к SSH.":"Executable not found. Check ORBIT_CODEX_EXE or the SSH path.",
+  "Windows запретила запуск Codex или SSH.":"Windows denied permission to start Codex or SSH.",
+  "Версия Codex или SSH несовместима с этой Windows.":"This version of Codex or SSH is incompatible with Windows.",
+  "Не удалось запустить Codex или SSH.":"Could not start Codex or SSH.",
   "Выбрать аватарку":"Choose avatar","Сбросить аватарку":"Reset avatar",
   "Выбери PNG, JPEG, GIF или WebP до 10 МБ.":"Choose a PNG, JPEG, GIF or WebP up to 10 MB.",
   "Не удалось открыть хранилище Windows. Проверь пользователя Windows.":"Cannot open the vault. Check the Windows account.",
