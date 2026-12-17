@@ -6,3 +6,6 @@ work/
 *.exe
 *.zip
 auth.json
+*.download
+*.sig
+*.pfx

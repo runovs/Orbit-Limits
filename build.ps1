@@ -1,5 +1,6 @@
 $ErrorActionPreference='Stop'
 $bin=(Get-Command clang++.exe).Source | Split-Path
+if (!(Test-Path -LiteralPath 'Cargo.toml')) { throw 'Run build.ps1 from the Orbit Limits project root.' }
 New-Item -ItemType Directory -Force work,Desktop | Out-Null
 if (!(Test-Path work/wv.zip)) {
  Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg -OutFile work/wv.zip

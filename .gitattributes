@@ -2,3 +2,5 @@
 *.ttf binary
 *.ico binary
 *.png binary
+*.ps1 text eol=crlf
+*.rs text eol=lf
