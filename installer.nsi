@@ -1,7 +1,13 @@
 Unicode True
 !include "MUI2.nsh"
 Name "Orbit Limits"
+!ifdef X86
+OutFile "Orbit-Limits-Setup-x86.exe"
+!define APPDIR "Desktop-x86"
+!else
 OutFile "Orbit-Limits-Setup.exe"
+!define APPDIR "Desktop"
+!endif
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Orbit Limits"
 Icon "src\orbit.ico"
@@ -19,25 +25,28 @@ SetCompressor /SOLID lzma
 
 Section "Orbit Limits"
   SetOutPath "$INSTDIR"
-  File "Desktop\orbit-limits.exe"
-  File "Desktop\WebView2Loader.dll"
-  File "Desktop\LICENSE.txt"
-  File "Desktop\NOTICE.txt"
-  File "Desktop\Manrope-LICENSE.txt"
-  File "Desktop\ICONS-LICENSE.txt"
-  File "Desktop\Orbit-LICENSE.txt"
+  File "${APPDIR}\orbit-limits.exe"
+  File "${APPDIR}\WebView2Loader.dll"
+  File "${APPDIR}\LICENSE.txt"
+  File "${APPDIR}\NOTICE.txt"
+  File "${APPDIR}\Manrope-LICENSE.txt"
+  File "${APPDIR}\ICONS-LICENSE.txt"
+  File "${APPDIR}\Orbit-LICENSE.txt"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 !ifndef TEST_INSTALL
   CreateShortcut "$SMPROGRAMS\Orbit Limits.lnk" "$INSTDIR\orbit-limits.exe"
   CreateShortcut "$DESKTOP\Orbit Limits.lnk" "$INSTDIR\orbit-limits.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrbitLimits" "DisplayName" "Orbit Limits"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrbitLimits" "DisplayVersion" "1.0.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrbitLimits" "DisplayVersion" "1.1.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrbitLimits" "DisplayIcon" "$INSTDIR\orbit-limits.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrbitLimits" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 !endif
 SectionEnd
 
 Section "Uninstall"
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Orbit Limits"
+  StrCmp $0 '"$INSTDIR\orbit-limits.exe" --tray' 0 +2
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Orbit Limits"
   Delete "$INSTDIR\orbit-limits.exe"
   Delete "$INSTDIR\WebView2Loader.dll"
   Delete "$INSTDIR\NOTICE.txt"

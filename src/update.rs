@@ -32,13 +32,21 @@ fn update() -> Result<String, &'static str> {
     }
     *AVAILABLE.lock().unwrap() = Some(format!("Доступна версия {version}"));
     let base = format!("https://github.com/{repo}/releases/download/v{version}");
-    let signature = Signature::from_slice(&download(&format!("{base}/orbit-limits.sig"),64)?)
+    let asset = if cfg!(target_arch="x86") { "orbit-limits-x86" } else { "orbit-limits" };
+    let signature = Signature::from_slice(&download(&format!("{base}/{asset}.sig"),64)?)
         .map_err(|_| "Некорректная подпись.")?;
-    let exe = download(&format!("{base}/orbit-limits.exe"), 64*1024*1024)?;
+    let exe = download(&format!("{base}/{asset}.exe"), 64*1024*1024)?;
     let mut signed = format!("Orbit Limits {version}\n").into_bytes();
     signed.extend_from_slice(&exe);
     let public = PublicKey::from_slice(include_bytes!("release.pub")).unwrap();
     public.verify(&signed,&signature).map_err(|_| "Подпись релиза не прошла проверку.")?;
+    // Check the signed PE machine before replacing the running program.
+    let pe = exe.get(60..64).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes)
+        .ok_or("Недопустимый формат обновления.")? as usize;
+    let machine = if cfg!(target_arch="x86") { 0x014cu16 } else { 0x8664u16 };
+    if !exe.starts_with(b"MZ") || !exe.get(pe..).is_some_and(|b| b.starts_with(b"PE\0\0") && b.get(4..6)==Some(machine.to_le_bytes().as_slice())) {
+        return Err("Обновление для другой архитектуры.");
+    }
     let path = std::env::current_exe().map_err(|_| "Нет пути приложения.")?
         .with_extension("download");
     std::fs::write(&path,exe).map_err(|_| "Нет доступа к папке приложения.")?;

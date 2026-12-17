@@ -39,6 +39,18 @@ const labels = {
   "Светлая": "Light",
   "Системная": "System",
   "Снег и сугробы": "Snow and snowdrifts",
+  "Задай полный путь к SSH в ORBIT_SSH_EXE.":"Set ORBIT_SSH_EXE to the absolute path of the SSH client.",
+  "Проверь имя хоста ORBIT_SSH_HOST.":"Check the ORBIT_SSH_HOST alias.",
+  "Статистика":"Statistics","24 ч":"24h","30 дней":"30 days","Система":"System","Уведомления":"Notifications",
+  "Мало лимита":"Low allowance","Порог предупреждения":"Warning threshold","Лимит восстановился":"Allowance restored",
+  "Запускать с Windows":"Start with Windows","При закрытии сворачивать в трей":"Close to system tray",
+  "Этот аккаунт уже подключён. Выбери другой аккаунт.":"Account already connected. Choose another account.",
+  "Аккаунт изменился. Верни исходный вход или добавь новый профиль.":"Account changed. Restore the original sign-in or add a new profile.",
+  "Заверши текущий вход перед добавлением аккаунта.":"Finish signing in before adding another account.",
+  "График показывает остаток в процентах. Расход — сумма зафиксированных снижений в процентных пунктах. Пропущенные периоды не учитываются.":"The chart shows the percentage remaining. Usage adds up observed drops in percentage points. Missing periods are excluded.",
+  "Молнии":"Lightning",
+  "Скорость молний":"Lightning speed",
+  "Для SSH выбери текущий профиль Codex.":"For SSH, connect the current Codex profile.",
   "Скорость снега": "Snow speed",
   "Интервал обновления": "Refresh interval",
   "Автообновление Orbit": "Automatic Orbit updates",
@@ -154,11 +166,13 @@ async function loadProfiles() {
       await seal(original);
       profiles = original;
     }
+    profiles = profiles.filter((p,i,list)=>list.findIndex(x=>x.id===p.id)===i);
     ready = true;
+    await configure();
     $('add').disabled = false;
     render();
     await refreshAll();
-    await importProfileImage();
+    if(profiles.length)await importProfileImage();
   } catch (error) {
     $('notice').textContent = error.message || t('Не удалось прочитать сохранённые профили.');
   }
@@ -169,6 +183,7 @@ async function store(next) {
   try {
     await seal(next);
     profiles = next;
+    await configure();
     return true;
   } catch (error) {
     $('notice').textContent = error.message || t('Не удалось сохранить профиль. Проверь доступное место в браузере.');
@@ -239,6 +254,7 @@ function limit(id,label,data,weekly=false) {
   const section = node('section', 'limit');
   section.style.setProperty('--tone', weekly ? '#79c9ba' : '#dedede');
   const percent = data?.remaining;
+  section.classList.toggle('lowLimit',typeof percent==='number' && percent<$('threshold').valueAsNumber);
   const known = typeof percent === 'number';
   const head = node('div', 'limit-head');
   const number = node('strong','','—');
@@ -285,7 +301,7 @@ function makeCard(profile, index) {
   const state = snapshots.get(profile.id);
   const email = state?.identity?.email;
   const privateMode = $('stream').checked;
-  const display = profile.name || state?.identity?.name;
+  const display = profile.name || state?.identity?.name || (state?.conflict && !email ? (lang==='en'?'Check sign-in':'Проверь вход') : '');
   const name = privateMode && (!display || display.includes('@') || display === email?.split('@')[0])
     ? t('Аккаунт Codex') + ' ' + (index+1)
     : display || email?.split('@')[0] || t('Аккаунт Codex');
@@ -364,7 +380,7 @@ function render() {
     button.setAttribute('aria-pressed', String(button.dataset.sort === sort));
   });
   $('local').hidden = !items.length || profiles.some(item => item.id === 'current');
-  $('count').textContent = items.length;
+  $('count').textContent = items.filter(p=>!snapshots.get(p.id)?.conflict).length;
   $('cards').replaceChildren(...items.map(makeCard));
   if (!items.length && ready) {
     const empty = node('div', 'empty');
@@ -385,7 +401,7 @@ async function refresh(id, quiet = false) {
     const saved = snapshots.get(id);
     const previous = state.identity && saved?.identity?.email === state.identity.email ? saved : {};
     snapshots.set(id, state.error ? {...previous, ...state} : {...state, checked: Date.now()});
-    return Boolean(state.identity);
+    return Boolean(state.identity || state.conflict);
   } catch {
     snapshots.set(id, {...snapshots.get(id), error:t('Связь с Orbit прервалась. Обнови страницу.')});
     return false;
@@ -395,30 +411,39 @@ async function refresh(id, quiet = false) {
   }
 }
 
-const retry = new Map();
-async function refreshAll() {
-  if (document.hidden || document.querySelector('dialog[open]')) return;
-  const ids = profiles.filter(profile => !pending.has(profile.id) && (retry.get(profile.id)?.next || 0) <= Date.now()).map(profile => profile.id);
-  let changed = false;
-  for (let first = 0; first < ids.length; first += 4) {
-    await Promise.all(ids.slice(first, first + 4).map(async id => {
-      if (loading.has(id) || deleting === id) return;
-      const key = () => {
-        const data = snapshots.get(id);
-        return JSON.stringify([data?.identity,data?.windows,data?.error]);
-      };
-      const before = key();
-      await refresh(id, true);
-      if (before !== key()) changed = true;
-      if (snapshots.get(id)?.error) {
-        const delay = Math.min(300000, (retry.get(id)?.delay || 10000) * 2);
-        retry.set(id, {delay, next:Date.now()+delay});
-      } else retry.delete(id);
-    }));
-  }
-  if (changed) render();
+let configQueue=Promise.resolve(), reading=false, latestSeries={};
+function configure(){
+  if(!ready)return;
+  const body=JSON.stringify({ids:profiles.map(p=>p.id),names:Object.fromEntries(profiles.map(p=>[p.id,p.name||''])),interval:$('interval').valueAsNumber,
+    threshold:$('threshold').valueAsNumber,low:$('low').checked,reset:$('resetAlerts').checked,
+    en:lang==='en',tray:$('tray').checked});
+  configQueue=configQueue.then(()=>api('monitor','config',body)).then(r=>{
+    if(r.error)$('notice').textContent=r.error;
+  }).catch(()=>{$('notice').textContent=lang==='en'?'Monitor unavailable':'Мониторинг недоступен'});
+  return configQueue;
 }
-
+async function refreshAll(){
+  if(reading||!ready)return;
+  reading=true;
+  try {
+    const result=await api('monitor','states');
+    if(!result.states)return;
+    let changed=false;
+    for(const {id} of profiles){
+      const state=result.states[id];
+      if(!state||state.pending||pending.has(id)||deleting===id)continue;
+      if(state.error)state.error=t(state.error);
+      const old=snapshots.get(id);
+      if(state.error&&!state.conflict&&old?.windows&&(!state.identity||old.identity?.email===state.identity.email)){
+        state.windows=old.windows;state.identity=old.identity;
+      }
+      if(JSON.stringify({...old,checked:0})!==JSON.stringify({...state,checked:0}))changed=true;
+      snapshots.set(id,state);
+    }
+    if(changed)render();
+    if(result.unsaved)$('notice').textContent=lang==='en'?'Could not save usage history':'Не удалось сохранить историю';
+  }catch{ /* Retry on the next cache read. */ }finally{reading=false}
+}
 async function connect(id) {
   if (pending.has(id)) return;
   snapshots.delete(id);
@@ -484,6 +509,7 @@ $('profile-form').onsubmit = async event => {
 
 $('local').onclick = addCurrent;
 $('add').onclick = async () => {
+  if(pending.size){$('notice').textContent=t('Заверши текущий вход перед добавлением аккаунта.');return}
   const profile = {id:crypto.randomUUID(),name:''};
   if (await store([...profiles,profile])) connect(profile.id);
 };
@@ -561,6 +587,9 @@ async function setPhotoFile(id,file,rect) {
 async function importProfileImage() {
   const request = await api('avatar','import');
   if (!request.image) return;
+  for(let n=0;n<20&&!profiles.some(p=>p.name===request.name||snapshots.get(p.id)?.identity?.name===request.name);n++){
+    await new Promise(resolve=>setTimeout(resolve,500));await refreshAll();
+  }
   const matches = profiles.filter(item => (item.name || snapshots.get(item.id)?.identity?.name) === request.name);
   if (matches.length !== 1) return;
   const bytes = Uint8Array.from(atob(request.image), c => c.charCodeAt(0));
@@ -602,7 +631,7 @@ $('approve').onclick = async () => {
     if (await store(profiles.filter(item => item.id !== profile.id))) {
       pending.delete(profile.id);
       snapshots.delete(profile.id);
-      retry.delete(profile.id);
+
       confirmDialog.close();
       render();
     }
@@ -618,35 +647,62 @@ document.querySelectorAll('[data-sort]').forEach(button => {
 });
 const settingsKey = 'orbit.preferences.v1';
 const scheme = matchMedia('(prefers-color-scheme: light)');
-let timer,saveTimer;
+let timer,saveTimer,configTimer;
 function applySettings() {
   document.body.classList.toggle('light', !$('theme').checked);
   document.body.classList.toggle('winter', $('snow').checked);
-  const snow = $('snow').checked;
+  const bolts = $('bolts').checked;
+  document.body.classList.toggle('lightning', bolts);
+  $('effectSpeed').textContent = t(bolts ? 'Скорость молний' : 'Скорость снега');
+  const snow = $('snow').checked || bolts;
   $('speed').disabled = !snow;
   $('speedPanel').inert = !snow;
   $('speedPanel').classList.toggle('expanded', snow);
-  for (const slider of [$('speed'), $('interval')]) {
+  for (const slider of [$('speed'), $('interval'), $('threshold')]) {
     const fraction = (slider.valueAsNumber - Number(slider.min)) / (slider.max - slider.min);
     slider.style.setProperty('--fill', fraction * 100 + '%');
   }
   animateNumber($('rate'),'speed',$('speed').valueAsNumber,n => Number(n.toFixed(2))+'×',280);
   document.body.style.setProperty('--speed', $('speed').value);
   animateNumber($('seconds'),'interval',$('interval').valueAsNumber,n => Math.round(n)+(lang==='en'?' s':' с'),320);
+  $('thresholdText').textContent=$('threshold').value+'%';
+  if(ready){clearTimeout(configTimer);configTimer=setTimeout(configure,130)}
   if (timer && timer.interval === $('interval').value) return;
   if (timer) clearInterval(timer.id);
-  timer = {interval: $('interval').value, id: setInterval(refreshAll, Number($('interval').value)*1000)};
+  timer = {interval: $('interval').value, id: setInterval(refreshAll, window.chrome?.webview?15000:1000)};
   render();
 }
 let prefs = {};
 try { prefs = JSON.parse(localStorage.getItem(settingsKey)) || {}; } catch {}
+$('tray').checked=prefs.tray??true;
+$('low').checked=!!prefs.low;
+$('resetAlerts').checked=!!prefs.resetAlerts;
+$('threshold').value=prefs.threshold??20;
+$('startup').disabled=true;
+async function startup(action){
+  $('startup').disabled=true;
+  try{
+    const r=await api('monitor','startup',action);
+    if(typeof r.enabled!=='boolean')throw Error();
+    $('startup').checked=r.enabled;
+    $('systemError').textContent='';
+  }catch{
+    $('startup').checked=false;
+    $('systemError').textContent=lang==='en'?'Windows startup unavailable':'Не удалось настроить автозапуск Windows';
+  }finally{$('startup').disabled=false}
+}
+startup('get');
+$('startup').onchange=()=>startup($('startup').checked?'on':'off');
 $('stream').checked = !!prefs.stream;
-$('snow').checked = prefs.snow ?? true;
+$('bolts').checked = !!prefs.bolts;
+$('snow').checked = !$('bolts').checked && (prefs.snow ?? true);
 $('speed').value = prefs.speed ?? 1;
 $('interval').value = prefs.interval || 10;
 $('theme').checked = prefs.theme === 'system' ? !scheme.matches : prefs.theme !== 'light';
 $('settings').oninput = event => {
-  if (event.target === $('stream')) render();
+  if (event.target === $('bolts') && event.target.checked) $('snow').checked = false;
+  if (event.target === $('snow') && event.target.checked) $('bolts').checked = false;
+  if (event.target === $('stream') || event.target === $('threshold')) render();
   if (event.target === $('theme') && document.startViewTransition && !reduced.matches) {
     const rect = $('theme').getBoundingClientRect();
     const x = rect.left + rect.width/2;
@@ -659,7 +715,7 @@ $('settings').oninput = event => {
   } else applySettings();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => localStorage.setItem(settingsKey, JSON.stringify({
-    stream:$('stream').checked,theme:$('theme').checked ? 'dark' : 'light', snow:$('snow').checked, speed:$('speed').value, interval:$('interval').value
+    threshold:$('threshold').value,low:$('low').checked,resetAlerts:$('resetAlerts').checked,tray:$('tray').checked,stream:$('stream').checked,theme:$('theme').checked ? 'dark' : 'light', bolts:$('bolts').checked, snow:$('snow').checked, speed:$('speed').value, interval:$('interval').value
   })),100);
 };
 $('preferences').onclick = () => {
@@ -686,6 +742,7 @@ $('settings').onclick = event => {
 
 applySettings();
 document.addEventListener('visibilitychange', refreshAll);
+window.chrome?.webview?.addEventListener('message',e=>{if(e.data==='tick')refreshAll()});
 setInterval(() => {
   document.querySelectorAll('time[data-reset]').forEach(time => {
     const reset = Number(time.dataset.reset);
@@ -747,3 +804,77 @@ checkUpdates();
 
 
 
+let periodDays=7;
+function drawStats(){
+  const en=lang==='en', end=Date.now()/1000, start=end-periodDays*86400;
+  document.querySelectorAll('[data-days]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.days===periodDays)));
+  const points=(latestSeries[$('statsAccount').value]||[]).filter(p=>p[0]>=start&&p[0]<=end);
+  const totals=[0,0];let resets=0;
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i];
+    for(const n of [1,2]){
+      if(!Number.isFinite(a[n])||!Number.isFinite(b[n]))continue;
+      if(b[n]>a[n]||(a[n+2]>0&&a[n+2]<=b[0]&&b[n+2]>a[n+2]))resets++;
+      else if(b[0]-a[0]<=3600)totals[n-1]+=a[n]-b[n];
+    }
+  }
+  $('metrics').replaceChildren();
+  [en?'5h window used':'Расход · 5 часов',en?'Weekly usage':'Расход · 7 дней',en?'Resets':'Сбросы'].forEach((label,i)=>{
+    const box=node('div','metric');
+    const seen=i===2?points.length>1:points.filter(p=>Number.isFinite(p[i+1])).length>1;
+    box.append(node('span','',label),node('strong','',!seen?'—':i===2?String(resets):Math.round(totals[i])+(en?' pp':' п.п.')));
+    $('metrics').append(box);
+  });
+  const chart=$('chart');chart.replaceChildren();
+  if(!points.length){chart.append(node('p','hint',en?'History starts after your first successful check.':'История появится после первой успешной проверки.'));return}
+  const canvas=document.createElement('canvas');
+  chart.append(canvas);
+  const w=chart.clientWidth,h=210,r=Math.min(devicePixelRatio,2);
+  canvas.width=w*r;canvas.height=h*r;
+  const ctx=canvas.getContext('2d');ctx.scale(r,r);
+  ctx.font='11px Manrope,Segoe UI';ctx.fillStyle=getComputedStyle(document.body).getPropertyValue('--muted');
+  const x=v=>39+(v-start)/(end-start)*(w-50), y=v=>9+(100-v)*1.69;
+  for(const n of [0,25,50,75,100]){
+    ctx.fillText(n+'%',0,y(n)+4);ctx.strokeStyle='#8883';ctx.beginPath();ctx.moveTo(39,y(n));ctx.lineTo(w-10,y(n));ctx.stroke();
+  }
+  const count=w<420?2:4;
+  for(let i=0;i<=count;i++){
+    const v=start+(end-start)*i/count;
+    ctx.textAlign=i===0?'left':i===count?'right':'center';
+    ctx.fillText(new Date(v*1000).toLocaleString(en?'en-GB':'ru-RU',periodDays===1?{hour:'2-digit',minute:'2-digit'}:{day:'numeric',month:'short'}),x(v),203);
+  }
+  for(const n of [1,2]){
+    ctx.strokeStyle=ctx.fillStyle=n===1?'#519df9':'#21b59d';ctx.lineWidth=2;
+    let prev=null;
+    for(const p of points){
+      if(!Number.isFinite(p[n])){prev=null;continue}
+      const px=x(p[0]),py=y(p[n]);
+      if(prev&&p[0]-prev[0]<=3600){
+        ctx.beginPath();ctx.moveTo(x(prev[0]),y(prev[n]));ctx.lineTo(px,y(prev[n]));ctx.lineTo(px,py);ctx.stroke();
+      }
+      ctx.beginPath();ctx.arc(px,py,points.length<60?3:1.2,0,Math.PI*2);ctx.fill();
+      prev=p;
+    }
+  }
+}
+async function loadStats(){
+  const r=await api('monitor','history');
+  latestSeries=r.series||{};
+  if($('stats').open)drawStats();
+}
+$('statsOpen').onclick=()=>{
+  const select=$('statsAccount'),last=select.value;
+  select.replaceChildren();
+  profiles.forEach((p,i)=>{
+    const identity=snapshots.get(p.id)?.identity;
+    const label=p.name||identity?.name||identity?.email;
+    select.add(new Option(!label||($('stream').checked&&(label.includes('@')||label===identity?.email?.split('@')[0]))?t('Аккаунт Codex')+' '+(i+1):label,p.id));
+  });
+  if(profiles.some(p=>p.id===last))select.value=last;
+  $('stats').showModal();loadStats();
+};
+$('statsClose').onclick=()=>$('stats').close();
+$('statsAccount').onchange=drawStats;
+document.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{periodDays=+b.dataset.days;drawStats()});
+window.addEventListener('resize',()=>{if($('stats').open)drawStats()});
+setInterval(()=>{if($('stats').open)loadStats()},10000);

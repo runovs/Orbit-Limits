@@ -21,7 +21,7 @@ unsafe extern "system" {
     fn LocalFree(pointer: *mut u8) -> *mut u8;
 }
 
-fn transform(encrypt: bool, mut bytes: Vec<u8>) -> Result<Vec<u8>> {
+pub(crate) fn transform(encrypt: bool, mut bytes: Vec<u8>) -> Result<Vec<u8>> {
     let mut blob = Blob {size: 0, data: std::ptr::null_mut()};
     // Input stays alive through the synchronous call. Windows allocates the result.
     unsafe {

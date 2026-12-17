@@ -9,6 +9,17 @@
 __CRT_UUID_DECL(ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,0x4e8a3389,0xc9d8,0x4bd2,0xb6,0xb5,0x12,0x4f,0xee,0x6c,0xc1,0x4d)
 __CRT_UUID_DECL(ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,0x6c4819f3,0xc9b7,0x4260,0x81,0x27,0xc9,0xf5,0xbd,0xe7,0xf6,0x8c)
 __CRT_UUID_DECL(ICoreWebView2NewWindowRequestedEventHandler,0xd4c185fe,0xc81c,0x4989,0x97,0xaf,0x2d,0x3f,0xa7,0xab,0x56,0x51)
+static UINT orbitDpi(HWND hwnd=nullptr) {
+    auto u=GetModuleHandleW(L"user32.dll");
+    auto perWindow=reinterpret_cast<decltype(&GetDpiForWindow)>(GetProcAddress(u,"GetDpiForWindow"));
+    auto systemDpi=reinterpret_cast<decltype(&GetDpiForSystem)>(GetProcAddress(u,"GetDpiForSystem"));
+    if(hwnd && perWindow) return perWindow(hwnd);
+    if(systemDpi) return systemDpi();
+    auto dc=GetDC(nullptr);
+    int dpi=dc?GetDeviceCaps(dc,LOGPIXELSX):96;
+    if(dc) ReleaseDC(nullptr,dc);
+    return dpi;
+}
 static HWND window;
 static ICoreWebView2Controller* controller;
 static ICoreWebView2* view;
@@ -77,11 +88,38 @@ static struct Environment : Handler<ICoreWebView2CreateCoreWebView2EnvironmentCo
     }
 } environment;
 
+#include "tray.h"
 static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
+    if(taskbarCreated && msg==taskbarCreated) {
+        if(!installTray()) restoreOrbit();
+        return 0;
+    }
     switch(msg) {
+        case WM_TIMER:
+            if(wp==41 && view && IsWindowVisible(hwnd) && !IsIconic(hwnd)) view->PostWebMessageAsString(L"tick");
+            return 0;
+        case WM_CLOSE:
+            if(trayMode && installTray()){ ShowWindow(hwnd,SW_HIDE); return 0; }
+            break;
+        case trayEvent:
+            if(lp==WM_LBUTTONUP || lp==NIN_BALLOONUSERCLICK) restoreOrbit();
+            if(lp==WM_RBUTTONUP) {
+                POINT pt; GetCursorPos(&pt);
+                auto menu=CreatePopupMenu();
+                AppendMenuW(menu,MF_STRING,1,english?L"Open Orbit":L"Открыть Orbit");
+                AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+                AppendMenuW(menu,MF_STRING,2,english?L"Exit":L"Выйти");
+                SetForegroundWindow(hwnd);
+                int action=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,hwnd,nullptr);
+                DestroyMenu(menu);
+                PostMessageW(hwnd,WM_NULL,0,0);
+                if(action==1) restoreOrbit();
+                if(action==2) DestroyWindow(hwnd);
+            }
+            return 0;
         case WM_SIZE: resize(); return 0;
         case WM_GETMINMAXINFO: {
-            const UINT dpi = GetDpiForWindow(hwnd);
+            const UINT dpi = orbitDpi(hwnd);
             auto info = reinterpret_cast<MINMAXINFO*>(lp);
             info->ptMinTrackSize = {MulDiv(420,dpi,96),MulDiv(350,dpi,96)};
             return 0;
@@ -96,7 +134,7 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         case WM_MOVE:
             if(controller) controller->NotifyParentWindowPositionChanged();
             return 0;
-        case WM_DESTROY:
+        case WM_DESTROY: { auto icon=trayData(); Shell_NotifyIconW(NIM_DELETE,&icon); }
             if(view) view->Release();
             if(controller) { controller->Close(); controller->Release(); }
             PostQuitMessage(0);
@@ -107,7 +145,8 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
 
 extern "C" void desktop(const wchar_t* url,const wchar_t* data) {
     dashboard=url;
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    auto setDpi=reinterpret_cast<decltype(&SetProcessDpiAwarenessContext)>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"SetProcessDpiAwarenessContext"));
+    if(!setDpi || !setDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) SetProcessDPIAware();
     CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     WNDCLASSW cls{};
     cls.hInstance=GetModuleHandleW(nullptr);
@@ -124,13 +163,16 @@ extern "C" void desktop(const wchar_t* url,const wchar_t* data) {
     const RECT area = monitor.rcWork;
     const int availableWidth = area.right-area.left;
     const int availableHeight = area.bottom-area.top;
-    const int dpi = GetDpiForSystem();
+    const int dpi = orbitDpi();
     const int width = std::min<int>(MulDiv(1120,dpi,96),availableWidth*95/100);
     const int height = std::min<int>(MulDiv(790,dpi,96),availableHeight*94/100);
     window=CreateWindowW(cls.lpszClassName,L"Orbit Limits",WS_OVERLAPPEDWINDOW|WS_VISIBLE,
         area.left+(availableWidth-width)/2,area.top+(availableHeight-height)/2,width,height,nullptr,nullptr,cls.hInstance,nullptr);
+    SetTimer(window,41,1000,nullptr);
+    taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
+    if(installTray() && wcsstr(GetCommandLineW(),L" --tray")) ShowWindow(window,SW_HIDE);
     BOOL dark = TRUE;
-    DwmSetWindowAttribute(window,20,&dark,sizeof(dark));
+    if(FAILED(DwmSetWindowAttribute(window,20,&dark,sizeof(dark)))) DwmSetWindowAttribute(window,19,&dark,sizeof(dark));
     COLORREF caption = RGB(24,24,24);
     DwmSetWindowAttribute(window,35,&caption,sizeof(caption));
     if(FAILED(CreateCoreWebView2EnvironmentWithOptions(nullptr,data,nullptr,&environment))) fail();
