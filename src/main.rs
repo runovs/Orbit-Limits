@@ -301,6 +301,7 @@ fn handle(mut req: Request, token: &str) {
                         _ => Err("Ошибка записи профилей."),
                     }
                 }
+                ["", "api", "updates", "progress"] => Ok(json!({"status":update::progress()})),
                 ["", "api", "updates", "check"] => Ok(json!({"status":update::check()})),
                 ["", "api", "read", "current"] => snapshot("current"),
                 ["", "api", "read", profile] if valid_id(profile) => snapshot(profile),

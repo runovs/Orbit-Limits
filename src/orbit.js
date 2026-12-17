@@ -707,25 +707,35 @@ function showUpdate(message = updateMessage) {
   $('updateStatus').textContent = text;
   if (installed || available) $('notice').textContent = text;
 }
+let updateTimer, updateRunning = false, installedMessage;
 async function checkUpdates() {
+  clearTimeout(updateTimer);
+  if (installedMessage) return showUpdate(installedMessage);
   if (!autoUpdate.checked || location.protocol === 'file:') {
     showUpdate('Автообновление отключено.');
     return;
   }
+  if (updateRunning) return;
+  updateRunning = true;
+  let delay = 15*60*1000;
   showUpdate('Проверяю GitHub Releases…');
   const progress = setInterval(async () => {
     try {
-      const current = await api('updates','check');
-      if (autoUpdate.checked && current.status?.startsWith('Доступна версия')) showUpdate(current.status);
+      const current = await api('updates','progress');
+      if (updateRunning && autoUpdate.checked && current.status?.startsWith('Доступна версия')) showUpdate(current.status);
     } catch { /* The original request reports connection failures. */ }
   },3000);
   try {
     const data = await api('updates','check');
-    if (autoUpdate.checked) showUpdate(data.status || data.error);
+    if (data.status?.startsWith('Версия ')) installedMessage = data.status;
+    if (data.status === 'Установлена последняя версия.') delay = 6*60*60*1000;
+    if (installedMessage || autoUpdate.checked) showUpdate(data.status || data.error);
   } catch {
     showUpdate('Проверка обновлений недоступна.');
   } finally {
     clearInterval(progress);
+    updateRunning = false;
+    if (autoUpdate.checked && !installedMessage) updateTimer = setTimeout(checkUpdates, delay);
   }
 }
 autoUpdate.onchange = () => {
@@ -733,7 +743,7 @@ autoUpdate.onchange = () => {
   checkUpdates();
 };
 checkUpdates();
-setInterval(checkUpdates, 6*60*60*1000);
+
 
 
 

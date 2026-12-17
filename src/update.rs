@@ -12,7 +12,7 @@ fn download(url: &str, max_bytes: u64) -> Result<Vec<u8>, &'static str> {
     let output = Command::new(r"C:\Windows\System32\curl.exe")
         .creation_flags(0x08000000)
         .args(["-q", "--proto", "=https", "--proto-redir", "=https", "-fsSL",
-            "--connect-timeout", "8", "--max-time", "50", "--max-filesize"])
+            "--retry", "2", "--retry-max-time", "65", "--connect-timeout", "8", "--max-time", "50", "--max-filesize"])
         .arg(max_bytes.to_string()).arg(url).output()
         .map_err(|_| "Не удалось запустить системный curl.")?;
     if !output.status.success() || output.stdout.len() as u64 > max_bytes {
@@ -22,7 +22,7 @@ fn download(url: &str, max_bytes: u64) -> Result<Vec<u8>, &'static str> {
 }
 
 fn update() -> Result<String, &'static str> {
-    let repo = option_env!("ORBIT_REPOSITORY").ok_or("Канал релизов ещё не подключён.")?;
+    let repo = option_env!("ORBIT_REPOSITORY").unwrap_or("runovs/Orbit-Limits");
     let latest = format!("https://github.com/{repo}/releases/latest/download/version.txt");
     let bytes = download(&latest, 128)?;
     let version = std::str::from_utf8(&bytes).ok().and_then(|v| Version::parse(v.trim()).ok())
@@ -48,21 +48,27 @@ fn update() -> Result<String, &'static str> {
     Ok(format!("Версия {version} установлена. Перезапусти Orbit."))
 }
 
+pub fn progress() -> Option<String> {
+    AVAILABLE.lock().unwrap().clone()
+}
+
 pub fn check() -> String {
     let Ok(mut last) = LAST_CHECK.try_lock() else {
         return AVAILABLE.lock().unwrap().clone().unwrap_or_else(|| "Проверяю GitHub Releases…".into());
     };
     if let Some((at,status)) = &*last {
-        if at.elapsed() < Duration::from_secs(300) { return status.clone(); }
+        if status.starts_with("Версия ") || at.elapsed() < Duration::from_secs(300) { return status.clone(); }
     }
-    let status = update().unwrap_or_else(|error| {
+    let result = update();
+    let success = result.is_ok();
+    let status = result.unwrap_or_else(|error| {
         if let Some(version) = AVAILABLE.lock().unwrap().as_ref() {
             return format!("{version} · {error}");
         }
         error.to_owned()
     });
     *AVAILABLE.lock().unwrap() = None;
-    *last = Some((Instant::now(),status.clone()));
+    *last = success.then(|| (Instant::now(),status.clone()));
     status
 }
 
