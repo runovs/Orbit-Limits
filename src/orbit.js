@@ -4,6 +4,7 @@ const $ = id => document.getElementById(id);
 const preferred = localStorage.getItem('orbit.lang');
 let lang = ['ru','en'].includes(preferred) ? preferred : (navigator.language.toLowerCase().startsWith('ru') ? 'ru' : 'en');
 const labels = {
+  "Год":"Year","Перезапустить":"Restart","Не удалось перезапустить Orbit.":"Could not restart Orbit.",
   "Группа и метка":"Group and label","Группа":"Group","Метка":"Label","Например, Работа":"For example, Work","Цветовая метка":"Color label",
   "Как в Windows":"Follow Windows theme","Мини-режим":"Mini mode","Обычное окно":"Full window","Поверх окон":"Always on top","Видимость окна":"Window opacity",
   "Сбросить настройки":"Reset settings","Сбросить настройки?":"Reset settings?",
@@ -453,7 +454,22 @@ function makeCard(profile, index) {
       link.href = login.url;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
-      actions.append(link);
+      const copy=button(lang==='en'?'Copy':'Скопировать','button secondary copyLogin',async()=>{
+        if(pending.get(profile.id)?.url!==login.url)return;
+        try{
+          await navigator.clipboard.writeText(login.url);
+          copy.textContent=lang==='en'?'Copied':'Скопировано';
+          setTimeout(()=>copy.textContent=lang==='en'?'Copy':'Скопировать',1800);
+        }catch{
+          const field=actions.querySelector('input')||node('input','loginFallback');
+          field.readOnly=true;
+          field.value=login.url;
+          field.setAttribute('aria-label',lang==='en'?'Sign-in link':'Ссылка для входа');
+          actions.append(field);field.focus();field.select();
+          copy.textContent='Ctrl + C';
+        }
+      });
+      actions.append(copy,link);
     } else {
       actions.append(button(t('Войти'), 'button secondary', () => connect(profile.id)));
     }
@@ -668,6 +684,12 @@ function openActions(profile,name,x,y) {
   $('pin').querySelector('span').textContent = t(profile.pinned ? 'Открепить' : 'Закрепить');
   $('resetPhoto').hidden = !profile.photo;
   $('remove').disabled = false;
+  for(const btn of menu.querySelectorAll('button')){
+    const label=btn.textContent.replace(/[↑↓]/g,'').trim();
+    btn.setAttribute('aria-label',label);
+    btn.onpointerenter=btn.onfocus=()=>menu.dataset.action=label;
+  }
+  menu.dataset.action=$('pin').getAttribute('aria-label');
   menu.hidden = false;
   menu.style.left = Math.max(8,Math.min(x,innerWidth-menu.offsetWidth-8))+'px';
   menu.style.top = Math.max(8,Math.min(y,innerHeight-menu.offsetHeight-8))+'px';
@@ -683,7 +705,7 @@ menu.onkeydown = event => {
   if (['Escape','Tab'].includes(event.key)) menu.hidden = true;
   if (!['ArrowDown','ArrowUp'].includes(event.key)) return;
   event.preventDefault();
-  const buttons = [...menu.querySelectorAll('button:enabled')];
+  const buttons = [...menu.querySelectorAll('button:enabled:not([hidden])')];
   const step = event.key === 'ArrowDown' ? 1 : -1;
   buttons[(buttons.indexOf(document.activeElement)+step+buttons.length)%buttons.length].focus();
 };
@@ -976,18 +998,39 @@ function showUpdate(state=updateState){
   const {version,installed,installing,checking,message}=state,en=lang==='en';
   const enabled=autoUpdate.checked,waiting=!!version&&!installed&&enabled;
   const title=installed?(en?'Update installed':'Обновление установлено'):(en?'Update available':'Доступно обновление');
-  const status=installed?(en?'Exit Orbit from the tray and reopen.':'Выйди из Orbit через трей и запусти снова.'):
+  const status=installed?(message?t(message):en?'Ready to restart':'Готово к перезапуску'):
     !enabled?t('Автообновление отключено.'):installing?(en?'Verifying and installing…':'Проверяю и устанавливаю…'):
     message?t(message):version?(en?'Ready to install':'Готово к установке'):checking?t('Проверяю GitHub Releases…'):t('Установлена последняя версия.');
   $('updateStatus').textContent=(version?'Orbit '+version+' · ':'')+status;
-  $('updateNow').hidden=!waiting;
+  $('updateNow').hidden=!waiting&&!installed;
+  $('updateNow').textContent=t(installed?'Перезапустить':'Обновить сейчас');
+  $('installUpdate').textContent=t(installed?'Перезапустить':'Обновить');
   $('installUpdate').disabled=$('updateNow').disabled=!!(installing||checking||updateBusy);
   $('toastTitle').textContent=title+' · '+(version||'');
   $('toastBody').textContent=status;
-  $('installUpdate').hidden=!!installed;
-  $('later').textContent=installed?(en?'Got it':'Понятно'):t('Позже');
+  $('installUpdate').hidden=false;
+  $('later').textContent=t('Позже');
   const show=version&&(installed||waiting)&&Date.now()>=snooze;
   $('updateToast').hidden=!show;
+}
+async function installOrRestart(){
+  if(!updateState.installed)return updateRequest('install');
+  if(updateBusy)return;
+  if(pending.size||saving||deleting){
+    showUpdate({...updateState,message:lang==='en'?'Finish account changes first':'Сначала заверши работу с профилем'});return;
+  }
+
+  updateBusy=true;
+  showUpdate({...updateState,message:lang==='en'?'Restarting…':'Перезапуск…'});
+  await new Promise(resolve=>setTimeout(resolve,200));
+  try{
+    const r=await api('updates','restart');
+    if(!r.restarting)throw Error();
+  }catch{}
+  setTimeout(()=>{
+    updateBusy=false;
+    showUpdate({...updateState,message:'Не удалось перезапустить Orbit.'});
+  },4000);
 }
 async function updateRequest(action){
   if(location.protocol==='file:'||updateBusy)return;
@@ -1002,7 +1045,7 @@ async function updateRequest(action){
   }catch{updateBusy=false;showUpdate({...updateState,installing:false,message:'Проверка обновлений недоступна.'})}
 }
 $('later').onclick=()=>{snooze=Date.now()+(updateState.installed?86400000:600000);showUpdate()};
-$('installUpdate').onclick=$('updateNow').onclick=()=>updateRequest('install');
+$('installUpdate').onclick=$('updateNow').onclick=installOrRestart;
 autoUpdate.onchange=()=>{
   localStorage.setItem('orbit.updates',autoUpdate.checked?'on':'off');
   updateRequest(autoUpdate.checked?'enable':'disable');
@@ -1013,6 +1056,59 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateRequ
 setInterval(checkLocal,60000);
 
 let periodDays=7, statsMode='tokens', hours=null, scanning=false;
+let annual=null,yearCol=0,monthIndex=12;
+function yearChart(tokens){
+  const en=lang==='en',locale=en?'en-US':'ru-RU',chart=$('chart'),metrics=$('metrics');
+  const now=new Date(),date=i=>new Date(now.getFullYear(),now.getMonth()+i-12,1);
+  const months=Array.from({length:13},(_,i)=>date(i));
+  const data=tokens?hours:annual?.[$('statsAccount').value];
+  chart.replaceChildren();metrics.replaceChildren();
+  if(!data){
+    chart.append(node('p','hint',(!tokens&&annual)?(en?'No profile history':'Нет истории профиля'):(en?'Loading history…':'Загрузка истории…')));return;
+  }
+  const bins=Array(13).fill(null),partial=[null,null];
+  const commonDays=Math.min(now.getDate()-1,new Date(now.getFullYear(),now.getMonth(),0).getDate());
+  const cutoff=i=>new Date(months[i].getFullYear(),months[i].getMonth(),1+commonDays,
+    commonDays===now.getDate()-1?now.getHours():0);
+  const prevEnd=cutoff(11),currEnd=cutoff(12);
+  for(const [stamp,v] of Object.entries(data)){
+    const when=new Date(tokens?Date.parse(stamp+':00:00Z'):Number(stamp)*3600000);
+    const value=tokens?v:v[yearCol];
+    if(!Number.isFinite(value)||!Number.isFinite(+when)||when<months[0]||when>now)continue;
+    const i=12+(when.getFullYear()-now.getFullYear())*12+when.getMonth()-now.getMonth();
+    bins[i]=(bins[i]??0)+value;
+    if(i>=11&&when<(i===11?prevEnd:currEnd))partial[i-11]=(partial[i-11]??0)+value;
+  }
+  const unit=tokens?(en?' tokens':' токенов'):(en?' pp':' п. п.');
+  const fmt=(v,full=false)=>v==null?'—':v.toLocaleString(locale,{notation:full?'standard':'compact',maximumFractionDigits:1})+(full||!tokens?unit:'');
+  const label=i=>months[i].toLocaleDateString(locale,{month:'short',year:'numeric'});
+  const title=node('div','barTitle'),plot=node('div','bars annualBars'),hint=node('p','hint');
+  function select(i){
+    monthIndex=i;
+    const [a,b]=i===12?partial:[bins[i-1],bins[i]];
+    const delta=a>0&&b!=null?((b-a)/a).toLocaleString(locale,{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'}):'—';
+    metrics.replaceChildren();
+    for(const [caption,value,detail] of [[label(i),fmt(b),fmt(b,true)],[label(i-1),fmt(a),fmt(a,true)],[en?'Change':'Изменение',delta,delta]]){
+      const box=node('div','metric');box.title=detail;
+      box.append(node('span','',caption),node('strong','',value));metrics.append(box);
+    }
+    title.textContent=(en?'Month total · ':'Всего за месяц · ')+label(i)+' · '+fmt(bins[i],true);
+    hint.textContent=i===12?(en?'Matching periods through the last full hour':'За одинаковый период по последний полный час')+' · '+fmt(a,true)+' → '+fmt(b,true):(en?'Full calendar months':'Полные календарные месяцы');
+    for(const btn of plot.children)btn.setAttribute('aria-pressed',String(+btn.dataset.month===i));
+  }
+  const peak=Math.max(1,...bins.slice(1));
+  for(let i=1;i<=12;i++){
+    const col=node('button','barColumn'),v=bins[i];
+    col.type='button';col.dataset.month=i;col.title=label(i)+' · '+fmt(v,true);col.setAttribute('aria-label',col.title);
+    const fill=node('span','barFill');fill.style.height=100*(v??0)/peak+'%';
+    if(v==null){fill.hidden=true;col.append(node('span','noMonth','—'))}
+    col.append(fill,node('small','',months[i].toLocaleDateString(locale,{month:'short'}).replace('.','')));
+    col.onclick=()=>select(i);plot.append(col);
+  }
+  chart.append(title,plot,hint,node('p','hint',en?'Recorded usage only. A dash means no data or no comparison baseline.':'Только записанный расход. Прочерк означает, что нет данных или базы для сравнения.'));
+  select(monthIndex);
+}
+for(const btn of document.querySelectorAll('[data-col]'))btn.onclick=()=>{yearCol=Number(btn.dataset.col);drawStats()};
 function tokenChart(){
   const en=lang==='en',locale=en?'en-US':'ru-RU',short=new Intl.NumberFormat(locale,{notation:'compact',maximumFractionDigits:1});
   const chart=$('chart');chart.replaceChildren();$('metrics').replaceChildren();
@@ -1059,6 +1155,13 @@ function drawStats(){
   $('deviceLabel').hidden=!tokens;
   $('stats').querySelector('.legend').hidden=tokens;
   $('limitHint').hidden=tokens;$('tokenHint').hidden=!tokens;
+  const yearly=periodDays===365;
+  $('yearMode').hidden=!yearly||tokens;
+  for(const btn of $('yearMode').children)btn.setAttribute('aria-pressed',String(+btn.dataset.col===yearCol));
+  if(yearly){
+    $('stats').querySelector('.legend').hidden=true;$('limitHint').hidden=$('tokenHint').hidden=true;
+    yearChart(tokens);return;
+  }
   if(tokens){tokenChart();return}
   const points=(latestSeries[$('statsAccount').value]||[]).filter(p=>p[0]>=start&&p[0]<=end);
   const totals=[0,0], compared=[false,false];let resets=0;
@@ -1127,6 +1230,11 @@ async function loadStats(){
     finally{scanning=false}
     if($('stats').open)drawStats();return;
   }
+  if(periodDays===365){
+    const r=await api('monitor','annual');
+    annual=r.profiles||{};
+    if($('stats').open)drawStats();return;
+  }
   const r=await api('monitor','history');
   latestSeries=r.series||{};
   if($('stats').open)drawStats();
@@ -1144,7 +1252,7 @@ $('statsOpen').onclick=()=>{
 };
 $('statsClose').onclick=()=>$('stats').close();
 $('statsAccount').onchange=drawStats;
-document.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{periodDays=+b.dataset.days;drawStats()});
+document.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{periodDays=+b.dataset.days;monthIndex=12;drawStats();loadStats()});
 window.addEventListener('resize',()=>{if($('stats').open)drawStats()});
 setInterval(()=>{if($('stats').open)loadStats()},10000);
 
@@ -1174,6 +1282,7 @@ $('resetApply').onclick=async()=>{
     clearTimeout(saveTimer);
     clearTimeout(configTimer);
     for(const key of [settingsKey,'orbit.mini','orbit.lang','orbit.order','orbit.updates'])localStorage.removeItem(key);
+    window.chrome?.webview?.postMessage("clear-mini-bounds");
     prefs={};
     loadPreferences(prefs);
     sort='both';groupFilter=colorFilter='';

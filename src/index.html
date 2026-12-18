@@ -180,21 +180,7 @@
   <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
 </svg>
 Выбрать аватарку</button>
-<button role="menuitem" id="resetPhoto"><svg aria-hidden="true" class="pic"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
-  <circle cx="9" cy="9" r="2" />
-  <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-</svg>
+<button role="menuitem" id="resetPhoto"><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
 Сбросить аватарку</button>
 <button role="menuitem" id="remove"><svg aria-hidden="true" class="pic"
   xmlns="http://www.w3.org/2000/svg"
@@ -430,8 +416,9 @@ English</button></div>
 <p id="resetKeep">Аккаунты, закрепления, история и шифрование сохранятся.</p>
 <div class="dialog-actions"><button class="button" id="resetCancel" autofocus>Отменить</button><button class="button" id="resetApply">Сбросить</button></div>
 </dialog><dialog id="stats"><div class="dialog-head"><h2>Статистика</h2><button class="icon" aria-label="Закрыть" id="statsClose">×</button></div>
-<div class="period"><b id="deviceLabel">Этот компьютер</b><select id="statsAccount" aria-label="Аккаунт"></select><div><button data-days="1">24 ч</button><button data-days="7">7 дней</button><button data-days="30">30 дней</button></div></div>
+<div class="period"><b id="deviceLabel">Этот компьютер</b><select id="statsAccount" aria-label="Аккаунт"></select><div><button data-days="1">24 ч</button><button data-days="7">7 дней</button><button data-days="30">30 дней</button><button data-days="365">Год</button></div></div>
 <div class="usageTabs"><button id="tokenTab">Токены на ПК</button><button id="limitTab">Лимиты профиля</button></div>
+<div id="yearMode" hidden><button data-col="0">5 часов</button><button data-col="1">7 дней</button></div>
 <div id="metrics"></div><div id="chart"></div><div class="legend"><span>5 часов</span><span>7 дней</span></div>
 <p class="hint" id="tokenHint">Токены из журналов Codex на этом ПК по всем аккаунтам. Это не проценты лимита.</p><p class="hint" id="limitHint">График показывает остаток в процентах. Расход — сумма зафиксированных снижений в процентных пунктах. Пропущенные периоды не учитываются.</p>
 </dialog><aside id="updateToast" hidden role="status"><div><img src="/logo.png" width="38" alt=""><div><strong id="toastTitle"></strong><p id="toastBody"></p></div></div><div class="toastBtns"><button id="later">Позже</button><button id="installUpdate">Обновить</button></div></aside></body>

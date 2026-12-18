@@ -10,19 +10,23 @@
 
 Orbit Limits is a Windows desktop app for comparing Codex usage across accounts. Each row shows the remaining five-hour and weekly allowances, local reset times and a countdown.
 
-![Orbit Limits showing five profiles in dark mode](docs/orbit-1.3.0-en.png)
+![Orbit Limits showing five profiles in dark mode](docs/orbit-1.4.0-en.png)
 
-*Screenshots show Orbit Limits 1.3.0 with fictional accounts, generated portraits and sample usage data.*
+*Screenshots show Orbit Limits 1.4.0 with fictional accounts, generated portraits and sample usage data.*
 
 ## Mini mode
 
 Use the corner icon or the tray menu to switch views. Pin the window above other apps and adjust opacity. At 0%, click the tray icon to restore visibility or press Esc while Orbit has focus.
 
-<img src="docs/mini-1.3.0-en.png" width="436" alt="Pinned mini window with reset countdowns and quota estimates">
+<img src="docs/mini-1.4.0-en.png" width="436" alt="Pinned mini window with reset countdowns and quota estimates">
+
+The mini window remembers its size and position, adapting to display scaling and the available work area. Resetting settings clears the saved placement. Right-click for two compact rows of icons with hints and a distinct reset avatar icon. [Mini window menu](docs/context-1.4.0-en.png)
+
+If the browser fails to open, choose **Copy** beside the sign-in button. If clipboard access fails, press Ctrl+C to copy the selected link.
 
 ## Groups and forecasts
 
-Right-click an account and choose **Group and label** to create a group or pick one of six colors. Combine both filters without stopping background checks. [See the group editor](docs/groups-1.3.0-en.png).
+Right-click an account and choose **Group and label** to create a group or pick one of six colors. Combine both filters without stopping background checks. [See the group editor](docs/groups-1.4.0-en.png).
 
 Orbit estimates when each allowance may run out using up to 30 days of profile history. Recent readings carry more weight. Long gaps and reset intervals are excluded. Estimates change with usage and appear only when enough data is available.
 
@@ -45,17 +49,23 @@ The chart button opens the last 24 hours, 7 days or 30 days of observations. Per
 
 Orbit binds each profile to its first observed email. Switching the external Codex account or connecting an already tracked email will flag a conflict. Restore the original sign-in or add a separate profile. Different workspaces with the same email are treated as duplicates.
 
+### Monthly usage
+
+Select **Year** to see the last 12 calendar months. Token totals come from local Codex logs. Five-hour and weekly usage comes from individual profile readings in percentage points. Select a bar to compare it with the previous month. The current month uses matching periods through the last full hour. Completed months use full totals. A dash means insufficient data or a zero baseline.
+
+![Monthly usage](docs/year-1.4.0-en.png)
+
 ### Local tokens · 30 days
 
-![Daily Codex token totals across accounts on this computer](docs/tokens-1.3.0-en.png)
+![Daily Codex token totals across accounts on this computer](docs/tokens-1.4.0-en.png)
 
 ### Profile limits · 24 hours
 
-![Five-hour and weekly quota remaining for one profile, with usage and reset counts](docs/statistics-1.3.0-en.png)
+![Five-hour and weekly quota remaining for one profile, with usage and reset counts](docs/statistics-1.4.0-en.png)
 
 **pp** means percentage points. A drop from 80% to 60% uses 20 pp. Orbit adds up drops across reset periods, so daily usage can exceed 100 pp.
 
-[View the dashboard with lightning enabled](docs/lightning-1.3.0-en.png)
+[View the dashboard with lightning enabled](docs/lightning-1.4.0-en.png)
 
 ## Windows 10 and Windows 11
 
@@ -78,17 +88,17 @@ Choose **Windows Setup** for shortcuts or extract the entire **Portable ZIP** in
 
 Connect the current Codex session or click **Add account** to sign in through OpenAI. Usage refreshes every 1–60 seconds depending on your settings. Orbit slows down requests after errors.
 
-**Moving from preview builds 1.4.1 or 1.4.2?** Install stable 1.3.0 manually once. Keep your portable Data folder private and in place.
+**Moving from preview builds 1.4.1 or 1.4.2?** Install stable 1.4.0 manually once. Keep your portable Data folder private and in place.
 
 ## Security
 
 Orbit verifies the Ed25519 signature of each in-app update before replacing the executable. The signature covers the version and the executable. If verification fails, Orbit stops the update.
 
-The Windows installers and Portable executables for 1.3.0 have no Authenticode signature. Windows may show an unknown publisher warning. Download builds from [GitHub Releases](https://github.com/runovs/Orbit-Limits/releases).
+The Windows installers and Portable executables for 1.4.0 have no Authenticode signature. Windows may show an unknown publisher warning. Download builds from [GitHub Releases](https://github.com/runovs/Orbit-Limits/releases).
 
 ## Updates
 
-Orbit checks GitHub Releases on startup and every 10 minutes when enabled. After confirmation it verifies an Ed25519 signature before replacing the executable. Restart Orbit to use the new version. Dependency changes may require a new installer.
+Orbit checks GitHub Releases on startup and every 10 minutes when enabled. After confirmation it verifies an Ed25519 signature before replacing the executable. After installing an update, choose **Restart** in Settings or on the update banner. Dependency changes may require a new installer.
 
 Each release includes version.txt, orbit-limits.exe and orbit-limits.sig. The signed message consists of the UTF-8 string “Orbit Limits X.Y.Z”, a line feed and the executable bytes. Forks should set ORBIT_REPOSITORY at build time and replace src/release.pub with their own public key.
 

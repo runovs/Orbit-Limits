@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 const REPO:&str=match option_env!("ORBIT_REPOSITORY"){Some(v)=>v,None=>"runovs/Orbit-Limits"};
 #[derive(Default)]
 struct State{
+    restart_path:Option<std::path::PathBuf>, restarting:bool,
     enabled:bool, checking:bool, installing:bool, installed:bool, next:Option<Instant>,
     available:Option<Version>, error:Option<&'static str>
 }
@@ -22,11 +23,23 @@ fn state()->Value{
 pub fn handle(action:&str)->crate::Result<Value>{
     static START:std::sync::Once=std::sync::Once::new();
     if action=="status"{return Ok(state())}
+    if action=="restart"{
+        let mut s=STATE.lock().unwrap();
+        if !s.installed || s.restarting{return Err("Перезапуск недоступен.")}
+        let path=s.restart_path.as_ref().ok_or("Нет пути приложения.")?;
+        Command::new(path).arg(format!("--restart-after={}",std::process::id())).spawn()
+            .map_err(|_|"Не удалось перезапустить Orbit.")?;
+        unsafe extern "C"{fn restart_close()->bool;}
+        if !unsafe{restart_close()}{return Err("Не удалось перезапустить Orbit.")}
+        s.restarting=true;
+        return Ok(json!({"restarting":true}))
+    }
     if action=="install"{
         let version={
             let mut s=STATE.lock().unwrap();
             if s.installing || s.installed || s.checking{return Err("Обновление уже выполняется.")}
             let v=s.available.clone().ok_or("Обновлений нет.")?;
+            s.restart_path=Some(std::env::current_exe().map_err(|_|"Нет пути приложения.")?);
             s.installing=true;s.error=None;v
         };
         let result=install(version);

@@ -51,7 +51,7 @@ fn discover(dir:&Path,depth:u8,files:&mut Vec<PathBuf>){
         let p=entry.path();
         if ty.is_dir() && depth<4 {discover(&p,depth+1,files)}
         else if ty.is_file() && p.extension().is_some_and(|x|x=="jsonl") && entry.metadata().ok().and_then(|m|m.modified().ok())
-            .is_some_and(|t|SystemTime::now().duration_since(t).unwrap_or_default()<Duration::from_secs(31*86400)){files.push(p)}
+            .is_some_and(|t|SystemTime::now().duration_since(t).unwrap_or_default()<Duration::from_secs(401*86400)){files.push(p)}
     }
 }
 #[derive(Default)]

@@ -433,6 +433,10 @@ fn import_photo() {
 }
 
 fn main() {
+    if let Some(pid)=std::env::args_os().nth(1).and_then(|a|a.to_str()?.strip_prefix("--restart-after=")?.parse::<u32>().ok()){
+        unsafe extern "C"{fn wait_previous(pid:u32);}
+        unsafe{wait_previous(pid)}
+    }
     import_photo();
     std::thread::spawn(monitor::run);
     let path = data_root().join("WebView");
@@ -473,3 +477,19 @@ fn serve(server: Server, token: String) {
 
 
 
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mini_bounds(mode:i32,values:*mut i32)->bool{
+    let path=data_root().join("mini-bounds.json");
+    if mode==2{return std::fs::remove_file(path).is_ok()}
+    if values.is_null(){return false}
+    let data=unsafe{std::slice::from_raw_parts_mut(values,5)};
+    if mode==1{
+        return std::fs::write(path,json!(data).to_string()).is_ok()
+    }
+    let Ok(bytes)=std::fs::read(path) else{return false};
+    let Ok(saved)=serde_json::from_slice::<[i32;5]>(&bytes) else{return false};
+    if !saved[0..2].iter().all(|v|(-500000..500000).contains(v))
+       || !saved[2..4].iter().all(|v|(80..65536).contains(v)) || !(48..=960).contains(&saved[4]){return false}
+    data.copy_from_slice(&saved);true
+}

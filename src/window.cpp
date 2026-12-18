@@ -74,6 +74,26 @@ static void recoverVisibility(){
     SetLayeredWindowAttributes(window,0,255,LWA_ALPHA);
     if(view)view->PostWebMessageAsString(L"restore-opacity");
 }
+extern "C" bool mini_bounds(int mode,int* values);
+static bool positioning=false;
+static void rememberMini(){
+    KillTimer(window,44);
+    if(!mini||positioning||IsZoomed(window)||IsIconic(window))return;
+    RECT rect{};
+    if(!GetWindowRect(window,&rect))return;
+    int data[5]={(int)rect.left,(int)rect.top,(int)(rect.right-rect.left),(int)(rect.bottom-rect.top),(int)orbitDpi(window)};
+    mini_bounds(1,data);
+}
+static RECT fitWorkArea(RECT r){
+    MONITORINFO m{sizeof(m)};
+    if(!GetMonitorInfoW(MonitorFromRect(&r,MONITOR_DEFAULTTONEAREST),&m))return r;
+    auto a=m.rcWork;
+    LONG w=std::min(r.right-r.left,a.right-a.left),h=std::min(r.bottom-r.top,a.bottom-a.top);
+    r.left=std::clamp(r.left,a.left,a.right-w);
+    r.top=std::clamp(r.top,a.top,a.bottom-h);
+    r.right=r.left+w;r.bottom=r.top+h;
+    return r;
+}
 static void compactWindow(const wchar_t* msg){
     // Fixed protocol: mini:mode,pin,opacity,light.
     if(lstrlenW(msg)!=14 || msg[6]!=L',' || msg[8]!=L',' || msg[12]!=L',')return;
@@ -97,6 +117,8 @@ static void compactWindow(const wchar_t* msg){
         if(wasMax)ShowWindow(window,SW_RESTORE);
         GetWindowRect(window,&normalRect);
     }
+    if(change&&!want){rememberMini();if(IsZoomed(window))ShowWindow(window,SW_RESTORE);}
+    positioning=true;
     mini=want;
     RECT rect=normalRect;
     if(change&&want){
@@ -108,6 +130,10 @@ static void compactWindow(const wchar_t* msg){
         rect.top=std::clamp<LONG>(rect.top,m.rcWork.top,m.rcWork.bottom-height);
         rect.right=rect.left+width;rect.bottom=rect.top+height;
     }
+    int saved[5]={};
+    bool restoring=change&&want&&mini_bounds(0,saved);
+    if(restoring)rect={saved[0],saved[1],saved[0]+saved[2],saved[1]+saved[3]};
+    if(change)rect=fitWorkArea(rect);
     auto ex=GetWindowLongPtrW(window,GWL_EXSTYLE);
     if(want&&percent<100){
         if(!(ex&WS_EX_LAYERED))SetWindowLongPtrW(window,GWL_EXSTYLE,ex|WS_EX_LAYERED);
@@ -118,7 +144,15 @@ static void compactWindow(const wchar_t* msg){
     }
     SetWindowPos(window,want&&pin?HWND_TOPMOST:HWND_NOTOPMOST,rect.left,rect.top,
         rect.right-rect.left,rect.bottom-rect.top,SWP_NOACTIVATE|(change?0:SWP_NOMOVE|SWP_NOSIZE));
+    if(restoring){
+        int dpi=orbitDpi(window);
+        rect.right=rect.left+MulDiv(saved[2],dpi,saved[4]);
+        rect.bottom=rect.top+MulDiv(saved[3],dpi,saved[4]);
+        rect=fitWorkArea(rect);
+        SetWindowPos(window,nullptr,rect.left,rect.top,rect.right-rect.left,rect.bottom-rect.top,SWP_NOZORDER|SWP_NOACTIVATE);
+    }
     if(change&&!want&&wasMax)ShowWindow(window,SW_MAXIMIZE);
+    positioning=false;
 }
 static void reveal(){
     if(!loading)return;
@@ -132,6 +166,7 @@ static struct Painted : Handler<ICoreWebView2WebMessageReceivedEventHandler>{
         LPWSTR msg=nullptr;
         if(SUCCEEDED(args->TryGetWebMessageAsString(&msg)) && msg){
             if(loading && !lstrcmpW(msg,L"orbit-painted"))SetTimer(window,43,32,nullptr);
+            if(!lstrcmpW(msg,L"clear-mini-bounds"))mini_bounds(2,nullptr);
             if(!wcsncmp(msg,L"mini:",5))compactWindow(msg);
             CoTaskMemFree(msg);
         }
@@ -220,12 +255,21 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
                 EndPaint(hwnd,&ps);return 0;
             }
             break;
+        case WM_EXITSIZEMOVE:rememberMini();break;
+        case WM_DISPLAYCHANGE:
+            if(mini&&!IsZoomed(hwnd)&&!IsIconic(hwnd)){
+                RECT r{};GetWindowRect(hwnd,&r);r=fitWorkArea(r);
+                SetWindowPos(hwnd,nullptr,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE|SWP_NOZORDER);
+            }
+            break;
         case WM_TIMER:
+            if(wp==44){rememberMini();return 0;}
             if(wp==43){reveal();return 0;}
             if(wp==42 && loading)InvalidateRect(cover?cover:hwnd,nullptr,FALSE);
             if(wp==41)refreshTray();
             if(wp==41 && view && IsWindowVisible(hwnd) && !IsIconic(hwnd)) view->PostWebMessageAsString(L"tick");
             return 0;
+        case WM_APP+85: DestroyWindow(hwnd);return 0;
         case WM_CLOSE:
             if(trayMode && installTray()){ ShowWindow(hwnd,SW_HIDE); return 0; }
             break;
@@ -251,7 +295,9 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
                 if(action==2) DestroyWindow(hwnd);
             }
             return 0;
-        case WM_SIZE: resize(); return 0;
+        case WM_SIZE:
+            if(mini&&!positioning&&wp==SIZE_RESTORED)SetTimer(hwnd,44,400,nullptr);
+            resize();return 0;
         case WM_GETMINMAXINFO: {
             const UINT dpi = orbitDpi(hwnd);
             auto info = reinterpret_cast<MINMAXINFO*>(lp);
@@ -266,9 +312,10 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             return 0;
         }
         case WM_MOVE:
+            if(mini&&!positioning)SetTimer(hwnd,44,400,nullptr);
             if(controller) controller->NotifyParentWindowPositionChanged();
             return 0;
-        case WM_DESTROY: { auto icon=trayData(); Shell_NotifyIconW(NIM_DELETE,&icon); }
+        case WM_DESTROY: { rememberMini();auto icon=trayData(); Shell_NotifyIconW(NIM_DELETE,&icon); }
             if(view) view->Release();
             if(controller) { controller->Close(); controller->Release(); }
             PostQuitMessage(0);
@@ -280,6 +327,13 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
 static LRESULT CALLBACK splashEvents(HWND h,UINT m,WPARAM w,LPARAM l){
     if(m==WM_PAINT||m==WM_ERASEBKGND)return events(h,m,w,l);
     return DefWindowProcW(h,m,w,l);
+}
+extern "C" bool restart_close(){
+    return PostMessageW(window,WM_APP+85,0,0)!=0;
+}
+extern "C" void wait_previous(DWORD pid){
+    HANDLE p=OpenProcess(SYNCHRONIZE,FALSE,pid);
+    if(p){WaitForSingleObject(p,15000);CloseHandle(p);}
 }
 extern "C" void desktop(const wchar_t* url,const wchar_t* data) {
     dashboard=url;

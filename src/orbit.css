@@ -536,3 +536,17 @@ body:has(#settings[open])  .winter-snow::before,body:has(#settings[open]) .winte
   to{transform:scale(.625) translateY(480px)}
 }
 @media(max-width:370px){.compact .tools :is(#miniToggle,#miniPin){width:32px}}
+
+.compact #actions:not([hidden]){display:grid;grid-template-columns:repeat(4,34px);width:152px;gap:2px;padding:4px;max-height:calc(100dvh - 16px);border-radius:13px}
+.compact #actions button{height:31px;min-height:0;width:34px;padding:0;justify-content:center;align-items:center;font-size:0;gap:0;border:0}
+.compact #actions button .pic,.compact #actions :is(#moveUp,#moveDown) span{margin:0;width:16px;height:16px;line-height:16px}
+.compact #actions::after{content:attr(data-action);grid-column:1/-1;text-align:center;border-top:1px solid var(--line);font-size:11px;color:var(--muted);padding:4px 0 1px}
+#yearMode{display:flex;gap:6px;margin-bottom:12px}
+#yearMode button{padding:6px 12px;border:0;border-radius:10px;background:#8882;color:inherit;font:inherit;font-size:13px}
+#yearMode [aria-pressed=true]{color:#519df9;background:#519df91a}
+.annualBars .barFill{background:#679fe4;opacity:.7}
+.annualBars [aria-pressed=true] .barFill{opacity:1;background:#299dce}
+.annualBars [aria-pressed=true] small{font-weight:700;color:var(--text)}
+.noMonth{color:var(--muted)}
+#chart .annualBars~p{margin-top:7px}
+@media(max-width:540px){.annualBars .barColumn:nth-child(odd) small{display:none}.period button{padding:7px}.metric{min-width:0;overflow-wrap:anywhere}}

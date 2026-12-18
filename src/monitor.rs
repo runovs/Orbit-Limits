@@ -38,6 +38,27 @@ fn save(m:&mut Monitor)->Result<()> {
     m.dirty=false;
     Ok(())
 }
+// Keep only hourly totals beyond the detailed graph's retention window.
+fn add_hour(hours:&mut Value,a:&Value,b:&Value){
+    let (Some(t),Some(u))=(a[0].as_u64(),b[0].as_u64()) else{return};
+    if u<t || u-t>3600{return}
+    let k=(u/3600).to_string();
+    for i in 1usize..=2{
+        let (Some(x),Some(y))=(a[i].as_f64(),b[i].as_f64()) else{continue};
+        if y>x || (a[i+2].as_u64().is_some_and(|r|r>0&&r<=u)&&b[i+2].as_u64()>a[i+2].as_u64()){continue}
+        let pair=&mut hours[&k];
+        if !pair.is_array(){*pair=json!([null,null])}
+        pair[i-1]=json!(pair[i-1].as_f64().unwrap_or(0.)+x-y);
+    }
+}
+fn bootstrap_hours(profile:&mut Value){
+    if !profile.is_object() || profile["hours"].is_object(){return}
+    let mut hours=json!({});
+    if let Some(rows)=profile["points"].as_array(){
+        for pair in rows.windows(2){add_hour(&mut hours,&pair[0],&pair[1])}
+    }
+    profile["hours"]=hours;
+}
 pub fn api(action:&str,body:&[u8])->Result<Value>{
     if action=="startup"{
         let mode=match body {b"on"=>1,b"off"=>0,_=>-1};
@@ -74,6 +95,14 @@ pub fn api(action:&str,body:&[u8])->Result<Value>{
             Ok(json!({}))
         },
         "states"=>Ok(json!({"states":m.live,"unsaved":m.dirty})),
+        "annual"=>{
+            let mut result=json!({});
+            for id in m.active.clone(){
+                bootstrap_hours(&mut m.history[&id]);
+                result[&id]=m.history[&id]["hours"].clone();
+            }
+            Ok(json!({"profiles":result}))
+        },
         "history"=>Ok(json!({"series":m.active.iter().map(|id|(id.clone(),m.history[id]["points"].clone())).collect::<serde_json::Map<String,Value>>()})),
         _=>Err("Unknown command")
     }
@@ -103,6 +132,7 @@ fn record(m:&mut Monitor,id:&str,mut data:Value,at:u64)->Value{
     let opts=&m.settings;
     let threshold=opts["threshold"].as_f64().unwrap_or(20.).clamp(1.,99.);
     let en=opts["en"]==true;
+    bootstrap_hours(&mut m.history[id]);
     let points=m.history[id]["points"].as_array_mut().unwrap();
     let w=&data["windows"];
     let mut sample=json!([at,w["five"]["remaining"],w["week"]["remaining"],w["five"]["reset"],w["week"]["reset"]]);
@@ -129,12 +159,23 @@ fn record(m:&mut Monitor,id:&str,mut data:Value,at:u64)->Value{
         let wide:Vec<_>=msg.encode_utf16().chain([0]).collect();
         unsafe{notify_limit(wide.as_ptr())}
     }
-    if !sample.is_null(){
+    let changed=!sample.is_null();
+    if changed{
+        if let Some(prev)=points.last(){
+            let prev=prev.clone();
+            let hours=&mut m.history[id]["hours"];
+            add_hour(hours,&prev,&sample);
+            if prev[0].as_u64().unwrap_or(0)/86400!=at/86400{
+                hours.as_object_mut().unwrap().retain(|k,_|k.parse::<u64>().is_ok_and(|h|h>=at.saturating_sub(401*86400)/3600));
+            }
+        }
+        let points=m.history[id]["points"].as_array_mut().unwrap();
         points.push(sample);
         points.retain(|p|at.saturating_sub(p[0].as_u64().unwrap_or(0))<=30*86400);
         if points.len()>12000 {points.drain(..points.len()-12000);}
         m.dirty=true;
     }
+    let points=m.history[id]["points"].as_array().unwrap();
     for (col,key) in [(1,"five"),(2,"week")] {
         if data["windows"][key].is_object(){
             let estimate=if points.last().and_then(|p|p[0].as_u64())==Some(at) || m.live.get(id).is_none_or(|old|old["forecastBucket"].as_u64()!=Some(at/300)){
@@ -219,6 +260,13 @@ mod tests {
         assert_eq!(m.history["current"]["points"][0][1],70);
         assert_eq!(m.history["current"]["email"],"a@example.com");
         assert_eq!(record(&mut m,"current",sample("a@example.com",60),6)["windows"]["five"]["remaining"],60);
+    }
+    #[test]
+    fn annual_backfill(){
+        let mut p=json!({"points":[[1000,90,90,3000,90000],[2000,80,87,3000,90000],[3001,70,85,20000,90000],[8000,50,80,20000,90000]]});
+        bootstrap_hours(&mut p);bootstrap_hours(&mut p);
+        assert_eq!(p["hours"]["0"],json!([10.0,5.0]));
+        assert!(p["hours"]["2"].is_null());
     }
     #[test]
     fn record_changes_and_heartbeat(){
