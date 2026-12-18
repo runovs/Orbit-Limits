@@ -135,6 +135,15 @@ fn record(m:&mut Monitor,id:&str,mut data:Value,at:u64)->Value{
         if points.len()>12000 {points.drain(..points.len()-12000);}
         m.dirty=true;
     }
+    for (col,key) in [(1,"five"),(2,"week")] {
+        if data["windows"][key].is_object(){
+            let estimate=if points.last().and_then(|p|p[0].as_u64())==Some(at) || m.live.get(id).is_none_or(|old|old["forecastBucket"].as_u64()!=Some(at/300)){
+                crate::forecast::estimate(points,col,at)
+            }else{m.live[id]["windows"][key]["eta"].as_u64()};
+            data["windows"][key]["eta"]=json!(estimate);
+        }
+    }
+    data["forecastBucket"]=json!(at/300);
     data["checked"]=json!(at*1000);
     data
 }
@@ -225,4 +234,30 @@ pub fn contains_email(email:&str)->bool{
     let m=STATE.lock().unwrap();
     m.active.iter().any(|id|m.live.get(id).and_then(|v|v["identity"]["email"].as_str()).or_else(||m.history[id]["email"].as_str())
         .is_some_and(|e|e.eq_ignore_ascii_case(email)))
+}
+
+// Called by the native UI on its own timer, even when WebView is suspended.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn orbit_tray_rows(out:*mut u16, cap:usize)->i32{
+    let Ok(m)=STATE.try_lock() else{return -1};
+    let en=m.settings["en"]==true;
+    let mut text=String::new();
+    for (i,id) in m.active.iter().enumerate(){
+        let state=m.live.get(id).unwrap_or(&Value::Null);
+        let name=m.settings["names"][id].as_str().filter(|n|!n.is_empty())
+            .or_else(||state["identity"]["name"].as_str())
+            .filter(|n|!n.contains('@') && Some(*n)!=state["identity"]["email"].as_str().and_then(|s|s.split('@').next()));
+        let fallback=format!("{} {}",if en{"Account"}else{"Профиль"},i+1);
+        let name:String=name.unwrap_or(&fallback).chars().filter(|c|!c.is_control()).take(22).collect();
+        let pct=|key:&str|{
+            let w=&state["windows"][key];
+            if state["error"].is_string() || w["reset"].as_u64().is_some_and(|t|t>0&&t<=now()){return "—".to_string()}
+            w["remaining"].as_f64().map(|v|format!("{}%",v.floor())).unwrap_or_else(||"—".into())
+        };
+        text.push_str(&format!("{}   {} {}   {} {}\n",name,if en{"5h"}else{"5ч"},pct("five"),if en{"7d"}else{"7д"},pct("week")));
+    }
+    let mut n=0;
+    for c in text.encode_utf16().take(cap.saturating_sub(1)){unsafe{out.add(n).write(c)};n+=1;}
+    unsafe{out.add(n).write(0)};
+    n as i32
 }

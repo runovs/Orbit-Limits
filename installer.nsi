@@ -38,7 +38,7 @@ Section "Orbit Limits"
   CreateShortcut "$SMPROGRAMS\Orbit Limits.lnk" "$INSTDIR\orbit-limits.exe" "" "$INSTDIR\Orbit-Saturn-120.ico" 0
   CreateShortcut "$DESKTOP\Orbit Limits.lnk" "$INSTDIR\orbit-limits.exe" "" "$INSTDIR\Orbit-Saturn-120.ico" 0
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrbitLimits" "DisplayName" "Orbit Limits"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrbitLimits" "DisplayVersion" "1.2.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrbitLimits" "DisplayVersion" "1.3.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrbitLimits" "DisplayIcon" "$INSTDIR\orbit-limits.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrbitLimits" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 !endif

@@ -3,6 +3,7 @@ mod cli;
 mod update;
 mod usage;
 mod monitor;
+mod forecast;
 mod vault;
 use std::io::Read;
 use serde_json::{Value, json};

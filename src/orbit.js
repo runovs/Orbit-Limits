@@ -4,6 +4,12 @@ const $ = id => document.getElementById(id);
 const preferred = localStorage.getItem('orbit.lang');
 let lang = ['ru','en'].includes(preferred) ? preferred : (navigator.language.toLowerCase().startsWith('ru') ? 'ru' : 'en');
 const labels = {
+  "Группа и метка":"Group and label","Группа":"Group","Метка":"Label","Например, Работа":"For example, Work","Цветовая метка":"Color label",
+  "Как в Windows":"Follow Windows theme","Мини-режим":"Mini mode","Обычное окно":"Full window","Поверх окон":"Always on top","Видимость окна":"Window opacity",
+  "Сбросить настройки":"Reset settings","Сбросить настройки?":"Reset settings?",
+  "Сбросить":"Reset","Отменить":"Cancel",
+  "Orbit вернёт исходные настройки, включая язык системы и сортировку по обоим лимитам. Автозапуск отключится.":"Orbit will restore defaults, including the system language and sorting by both limits. Windows startup will turn off.",
+  "Аккаунты, закрепления, история и шифрование сохранятся.":"Accounts, pins, history and encryption will stay intact.","Настройки сброшены":"Settings reset","Не удалось сбросить настройки":"Could not reset settings",
   "Этот компьютер":"This computer","Токены из журналов Codex на этом ПК по всем аккаунтам. Это не проценты лимита.":"Tokens from local Codex logs across accounts on this PC. These are separate from quota percentages.",
   "Вручную":"Manual","Выше":"Move up","Ниже":"Move down","Обновить сейчас":"Update now",
   "Проверять обновления Orbit":"Check for Orbit updates","Позже":"Later","Обновить":"Update",
@@ -148,6 +154,25 @@ const storageKey = 'orbit-limits.profiles.v1';
 const snapshots = new Map();
 const pending = new Map();
 const loading = new Set();
+const colors={blue:['#529afa','Синий','Blue'],mint:['#27ba97','Мятный','Mint'],gold:['#eca43a','Золотой','Gold'],coral:['#ef6469','Красный','Red'],purple:['#a284fc','Фиолетовый','Purple'],pink:['#ed77ae','Розовый','Pink']};
+let groupFilter='',colorFilter='',draftColor='';
+function groups(){return [...new Set(profiles.map(p=>p.group).filter(Boolean))].sort((a,b)=>a.localeCompare(b,lang))}
+function syncFilters(){
+  const en=lang==='en',names=groups(),used=Object.keys(colors).filter(c=>profiles.some(p=>p.color===c));
+  const options=(id,rows,value)=>{
+    const el=$(id),key=JSON.stringify(rows);
+    if(el.dataset.key!==key){el.replaceChildren(...rows.map(([v,label])=>new Option(label,v)));el.dataset.key=key}
+    el.hidden=rows.length<=2;
+    el.value=!el.hidden&&rows.some(r=>r[0]===value)?value:'';
+    return el.value;
+  };
+  groupFilter=options('groupFilter',[['',en?'All groups':'Все группы'],['-',en?'Ungrouped':'Без группы'],...names.map(n=>['g'+n,n])],groupFilter);
+  colorFilter=options('colorFilter',[['',en?'All colors':'Все цвета'],['-',en?'No label':'Без метки'],...used.map(c=>[c,colors[c][en?2:1]])],colorFilter);
+  $('filters').hidden=!names.length&&!used.length;
+}
+function clearFilters(){groupFilter=colorFilter='';render()}
+$('groupFilter').onchange=e=>{groupFilter=e.target.value;render()};
+$('colorFilter').onchange=e=>{colorFilter=e.target.value;render()};
 let sort = localStorage.getItem('orbit.order')||'both';
 let currentMatched=null, matchSeq=0, dragId=null;
 function setOrder(mode){sort=mode;localStorage.setItem('orbit.order',mode)}
@@ -162,14 +187,16 @@ function checkLocal(){
 }
 function cardOrder(){
   const list=[...$('cards').querySelectorAll('article[data-id]')].map(e=>profiles.find(p=>p.id===e.dataset.id)).filter(Boolean);
-  return list.length===profiles.length?list:[...profiles];
+  return list;
 }
 async function reposition(id,target){
   const list=cardOrder(),a=list.findIndex(p=>p.id===id),b=list.findIndex(p=>p.id===target);
   if(a<0||b<0||a===b)return;
   const [moved]=list.splice(a,1);
   list.splice(b,0,moved);
-  if(await store(list)){setOrder('manual');render()}
+  const ids=new Set(list.map(p=>p.id));
+  let i=0;
+  if(await store(profiles.map(p=>ids.has(p.id)?list[i++]:p))){setOrder('manual');render()}
 }
 
 let profiles = [];
@@ -255,6 +282,9 @@ const dateFormat = () => new Intl.DateTimeFormat(lang, {
 });
 
 let timestamp = dateFormat();
+function resetLabel(reset){
+  return document.body.classList.contains('compact') ? '↻ '+countdown(reset) : timestamp.format(reset*1000)+' · '+countdown(reset);
+}
 function countdown(seconds) {
   const minutes = Math.ceil((seconds * 1000 - Date.now()) / 60000);
   if (minutes <= 0) return t('время сброса наступило');
@@ -305,7 +335,7 @@ function limit(id,label,data,weekly=false) {
   foot.append(node('span', '', known ? '' : t('Нет данных')));
   const reset = data?.reset;
   if (reset && Number.isFinite(new Date(reset * 1000).getTime())) {
-    const time = node('time', '', timestamp.format(reset * 1000) + ' · ' + countdown(reset));
+    const time = node('time', '', resetLabel(reset));
     time.title = t('Сброс ') + timestamp.format(reset * 1000);
     time.dateTime = new Date(reset * 1000).toISOString();
     time.dataset.reset = reset;
@@ -314,6 +344,21 @@ function limit(id,label,data,weekly=false) {
     foot.append(node('span', '', t('Сброс неизвестен')));
   }
   section.append(head, track, foot);
+  const state=snapshots.get(id),eta=data?.eta;
+  if(known&&percent>0&&reset>Date.now()/1000&&!state?.error){
+    const en=lang==='en';
+    const valid=eta>Date.now()/1000;
+    const label=!valid?(en?'Learning usage':'Копим данные'):eta>=reset?
+      (en?'Likely lasts until reset':'Хватит до сброса'):
+      (en?'Runs out ≈ ':'До нуля ≈ ')+timestamp.format(eta*1000);
+    const small=valid&&eta<reset?'≈ '+countdown(eta):valid?(en?'Until reset':'До сброса'):(en?'Learning':'Копим данные');
+    const hint=node('span','forecast',compact?small:label);
+    if(valid&&eta<reset)hint.dataset.eta=eta;
+    hint.classList.toggle('risk',valid&&eta<reset);
+    hint.title=label+' · '+(en?'Estimate based on this profile’s recent pace and history. Long gaps and resets are excluded.':'Оценка по текущему темпу и истории профиля. Долгие перерывы и сбросы исключены.');
+    section.append(hint);
+    section.title=label+' · '+t('Сброс ')+timestamp.format(reset*1000);
+  }
   return section;
 }
 
@@ -365,6 +410,14 @@ function makeCard(profile, index) {
   const fallback = profile.id === 'current' ? t('Профиль на этом ПК') : t('Профиль OpenAI');
   const address = email && privateMode ? maskEmail(email) : email;
   identity.append(node('h3', '', name), node('p', '', address || fallback));
+  if(profile.group){
+    const badge=node('span','groupBadge',profile.group);badge.title=profile.group;
+    identity.firstChild.append(badge);
+  }
+  if(Object.hasOwn(colors,profile.color)){
+    const c=colors[profile.color];
+    avatar.style.setProperty('--label',c[0]);avatar.classList.add('tagged');avatar.title=c[lang==='en'?2:1];
+  }
   head.append(avatar, identity);
   const plan = state?.identity?.plan;
   if (plan) identity.firstChild.append(node('span', 'plan', plan[0].toUpperCase() + plan.slice(1)));
@@ -410,7 +463,8 @@ function makeCard(profile, index) {
 }
 
 function render() {
-  const items = [...profiles];
+  syncFilters();
+  const items = profiles.filter(p=>(!groupFilter||(p.group?'g'+p.group:'-')===groupFilter)&&(!colorFilter||(p.color||'-')===colorFilter));
   function score(profile) {
     const data = snapshots.get(profile.id);
     if (data?.error) return -1;
@@ -425,7 +479,11 @@ function render() {
   $('count').textContent = items.filter(p=>!snapshots.get(p.id)?.conflict).length;
   document.querySelector('.row.heading').hidden = !items.length;
   $('cards').replaceChildren(...items.map(makeCard));
-  if (!items.length && ready) {
+  if(!items.length&&profiles.length){
+    const empty=node('div','empty');
+    empty.append(node('h3','',lang==='en'?'No matching accounts':'Нет подходящих аккаунтов'),button(lang==='en'?'Clear filters':'Сбросить фильтры','button secondary',clearFilters));
+    $('cards').append(empty);
+  }else if (!items.length && ready) {
     const empty = node('div', 'empty');
     empty.append($('people').content.cloneNode(true), node('h3', '', t('Подключи первый аккаунт')),
       node('p', '', t('Можно использовать текущий вход в Codex или создать отдельный профиль.')),
@@ -553,12 +611,50 @@ $('profile-form').onsubmit = async event => {
 $('local').onclick = addCurrent;
 $('add').onclick = async () => {
   if(pending.size){$('notice').textContent=t('Заверши текущий вход перед добавлением аккаунта.');return}
+  clearFilters();
   const profile = {id:crypto.randomUUID(),name:''};
   if (await store([...profiles,profile])) connect(profile.id);
 };
 $('close').onclick = () => $('editor').close();
 $('current').onclick = addCurrent;
 const menu = $('actions');
+$('organize').onclick=()=>{
+  menu.hidden=true;
+  $('tagName').textContent=selectedName;
+  $('tagError').textContent='';
+  $('groupName').value=selected.group||'';
+  const en=lang==='en';
+  $('groupChoices').replaceChildren(...['',...groups()].map(g=>{
+    const pick=button(g||(en?'Ungrouped':'Без группы'),'groupChoice',()=>{$('groupName').value=g});
+    pick.type='button';return pick;
+  }));
+  function paint(value){
+    draftColor=value;
+    for(const btn of $('tagPalette').children)btn.setAttribute('aria-pressed',String(btn.dataset.color===value));
+  }
+  $('tagPalette').replaceChildren(...['',...Object.keys(colors)].map(c=>{
+    const b=button(c?'✓':'×','swatch',()=>paint(c));
+    b.type='button';b.dataset.color=c;
+    b.title=c?colors[c][en?2:1]:(en?'No label':'Без метки');
+    b.setAttribute('aria-label',b.title);
+    if(c)b.style.setProperty('--label',colors[c][0]);
+    return b;
+  }));
+  paint(selected.color||'');
+  $('tagEditor').showModal();
+};
+$('tagCancel').onclick=()=>$('tagEditor').close();
+$('tagForm').onsubmit=async e=>{
+  e.preventDefault();
+  const raw=$('groupName').value.trim().replace(/\s+/g,' ');
+  const group=groups().find(n=>n.toLowerCase()===raw.toLowerCase())||raw;
+  const target=selected.id;
+  $('tagSave').disabled=true;
+  const saved=await store(profiles.map(p=>p.id===target?{...p,group,color:draftColor}:p));
+  $('tagSave').disabled=false;
+  if(!saved){$('tagError').textContent=lang==='en'?'Could not save changes':'Не удалось сохранить изменения';return}
+  $('tagEditor').close();clearFilters();
+};
 const confirmDialog = $('confirmRemove');
 let selected, selectedName, countdownTimer, unlockAt, deleting;
 function openActions(profile,name,x,y) {
@@ -699,7 +795,48 @@ document.querySelectorAll('[data-sort]').forEach(button => {
 const settingsKey = 'orbit.preferences.v1';
 const scheme = matchMedia('(prefers-color-scheme: light)');
 let timer,saveTimer,configTimer;
+let compact=false;
+function syncWindow(){
+  const slider=$('opacity');
+  const alpha=slider.value.padStart(3,'0');
+  slider.style.setProperty('--level',slider.value+'%');
+  slider.title=lang==='en'?'Window opacity · At 0%, click the tray icon to restore':'Видимость окна · При 0% нажми значок в трее для возврата';
+  $('opacityText').textContent=$('opacity').value+'%';
+  $('miniToggle').title=t(compact?'Обычное окно':'Мини-режим');
+  $('miniToggle').setAttribute('aria-label',$('miniToggle').title);
+  $('miniToggle').setAttribute('aria-pressed',String(compact));
+  window.chrome?.webview?.postMessage(['mini:'+Number(compact),Number($('miniPin').getAttribute('aria-pressed')==='true'),alpha,Number(!$('theme').checked)].join(','));
+}
+function toggleMini(){
+  if(document.querySelector('dialog[open]'))return;
+  compact=!compact;
+  if(compact&&$('opacity').value==='0')$('opacity').value=100;
+  $('miniToggle').querySelector('path').setAttribute('d',compact?'M9 4H5a1 1 0 0 0-1 1v4m11-5h4a1 1 0 0 1 1 1v4M4 15v4a1 1 0 0 0 1 1h4m6 0h4a1 1 0 0 0 1-1v-4':'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6');
+  document.body.classList.toggle('compact',compact);
+  $('miniTools').hidden=!compact;
+  render();
+  syncWindow();
+}
+$('miniToggle').onclick=toggleMini;
+function saveMini(){
+  localStorage.setItem('orbit.mini',JSON.stringify({pin:$('miniPin').getAttribute('aria-pressed')==='true',visibility:Number($('opacity').value)||100}));
+  syncWindow();
+}
+$('miniPin').onclick=()=>{
+  $('miniPin').setAttribute('aria-pressed',String($('miniPin').getAttribute('aria-pressed')!=='true'));
+  saveMini();
+};
+$('opacity').oninput=saveMini;
+document.addEventListener('keydown',event=>{
+  if(compact && event.key==='Escape' && !document.querySelector('dialog[open]') && Number($('opacity').value)<100){
+    $('opacity').value=100;
+    saveMini();
+  }
+});
 function applySettings() {
+  $('theme').disabled=$('followWindows').checked;
+  if($('theme').disabled)$('theme').checked=!scheme.matches;
+  syncWindow();
   document.body.classList.toggle('light', !$('theme').checked);
   document.body.classList.toggle('winter', $('snow').checked);
   const bolts = $('bolts').checked;
@@ -725,10 +862,24 @@ function applySettings() {
 }
 let prefs = {};
 try { prefs = JSON.parse(localStorage.getItem(settingsKey)) || {}; } catch {}
-$('tray').checked=prefs.tray??true;
-$('low').checked=!!prefs.low;
-$('resetAlerts').checked=!!prefs.resetAlerts;
-$('threshold').value=prefs.threshold??20;
+function loadPreferences(prefs){
+  let miniPrefs={};
+  try{miniPrefs=JSON.parse(localStorage.getItem('orbit.mini'))||{}}catch{}
+  $('opacity').value=miniPrefs.visibility??(100-Number(miniPrefs.opacity??0));
+  $('miniPin').setAttribute('aria-pressed',String(!!miniPrefs.pin));
+  $('followWindows').checked=prefs.theme==='system';
+  $('tray').checked=prefs.tray??true;
+  $('low').checked=!!prefs.low;
+  $('resetAlerts').checked=!!prefs.resetAlerts;
+  $('threshold').value=prefs.threshold??20;
+  $('stream').checked = prefs.stream ?? true;
+  $('bolts').checked = !!prefs.bolts;
+  $('snow').checked = !$('bolts').checked && (prefs.snow ?? true);
+  $('speed').value = prefs.speed ?? 1;
+  $('interval').value = prefs.interval || 10;
+  $('theme').checked = prefs.theme === 'system' ? !scheme.matches : prefs.theme !== 'light';
+}
+loadPreferences(prefs);
 $('startup').disabled=true;
 async function startup(action){
   $('startup').disabled=true;
@@ -744,12 +895,6 @@ async function startup(action){
 }
 startup('get');
 $('startup').onchange=()=>startup($('startup').checked?'on':'off');
-$('stream').checked = prefs.stream ?? true;
-$('bolts').checked = !!prefs.bolts;
-$('snow').checked = !$('bolts').checked && (prefs.snow ?? true);
-$('speed').value = prefs.speed ?? 1;
-$('interval').value = prefs.interval || 10;
-$('theme').checked = prefs.theme === 'system' ? !scheme.matches : prefs.theme !== 'light';
 $('settings').oninput = event => {
   if (event.target === $('bolts') && event.target.checked) $('snow').checked = false;
   if (event.target === $('snow') && event.target.checked) $('bolts').checked = false;
@@ -766,7 +911,7 @@ $('settings').oninput = event => {
   } else applySettings();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => localStorage.setItem(settingsKey, JSON.stringify({
-    threshold:$('threshold').value,low:$('low').checked,resetAlerts:$('resetAlerts').checked,tray:$('tray').checked,stream:$('stream').checked,theme:$('theme').checked ? 'dark' : 'light', bolts:$('bolts').checked, snow:$('snow').checked, speed:$('speed').value, interval:$('interval').value
+    threshold:$('threshold').value,low:$('low').checked,resetAlerts:$('resetAlerts').checked,tray:$('tray').checked,stream:$('stream').checked,theme:$('followWindows').checked?'system':$('theme').checked ? 'dark' : 'light', bolts:$('bolts').checked, snow:$('snow').checked, speed:$('speed').value, interval:$('interval').value
   })),100);
 };
 async function efsStatus(enable=false){
@@ -786,6 +931,7 @@ $('efsEnable').onclick=()=>efsStatus(true);
 $('preferences').onclick = () => {
   if(!$('efsStatus').textContent)efsStatus();
   $('preferences').classList.add('active');
+  $('resetStatus').textContent='';
   $('settings').showModal();
   if($('efsStatus').textContent)requestAnimationFrame(()=>efsStatus());
 };
@@ -807,13 +953,17 @@ $('settings').onclick = event => {
   if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dismiss();
 };
 
+scheme.addEventListener('change',()=>{if($('followWindows').checked)applySettings()});
 applySettings();
 document.addEventListener('visibilitychange', refreshAll);
-window.chrome?.webview?.addEventListener('message',e=>{if(e.data==='tick')refreshAll()});
+window.chrome?.webview?.addEventListener('message',e=>{if(e.data==='tick')refreshAll();if(e.data==='toggle-mini')toggleMini();if(e.data==='restore-opacity'){$('opacity').value=100;saveMini()}});
 setInterval(() => {
+  if(compact)document.querySelectorAll('[data-eta]').forEach(h=>{
+    h.textContent=+h.dataset.eta>Date.now()/1000?'≈ '+countdown(+h.dataset.eta):'—';
+  });
   document.querySelectorAll('time[data-reset]').forEach(time => {
     const reset = Number(time.dataset.reset);
-    time.textContent = timestamp.format(reset * 1000) + ' · ' + countdown(reset);
+    time.textContent = resetLabel(reset);
   });
 }, 10000);
 
@@ -1012,3 +1162,40 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
     }
   },{timeout:800});
 }));
+
+$('resetPrefs').onclick=()=>$('resetConfirm').showModal();
+$('resetCancel').onclick=()=>$('resetConfirm').close();
+$('resetApply').onclick=async()=>{
+  const dialog=$('resetConfirm'), status=$('resetStatus');
+  $('resetApply').disabled=true;
+  $('resetCancel').disabled=true;
+  dialog.oncancel=e=>e.preventDefault();
+  try{
+    clearTimeout(saveTimer);
+    clearTimeout(configTimer);
+    for(const key of [settingsKey,'orbit.mini','orbit.lang','orbit.order','orbit.updates'])localStorage.removeItem(key);
+    prefs={};
+    loadPreferences(prefs);
+    sort='both';groupFilter=colorFilter='';
+    lang=navigator.language.toLowerCase().startsWith('ru')?'ru':'en';
+    translate();
+    timestamp=dateFormat();
+    autoUpdate.checked=true;
+    snooze=0;
+    applySettings();
+    render();
+    showUpdate();
+    updateRequest('enable');
+    efsStatus();
+    await startup('off');
+    status.textContent=$('systemError').textContent||t('Настройки сброшены');
+  }catch{
+    status.textContent=t('Не удалось сбросить настройки');
+  }finally{
+    dialog.oncancel=null;
+    dialog.close();
+    $('resetApply').disabled=false;
+    $('resetCancel').disabled=false;
+    status.scrollIntoView({block:'nearest'});
+  }
+};

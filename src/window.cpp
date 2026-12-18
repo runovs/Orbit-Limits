@@ -64,7 +64,62 @@ static struct Popup : Handler<ICoreWebView2NewWindowRequestedEventHandler> {
 } popup;
 
 __CRT_UUID_DECL(ICoreWebView2NavigationCompletedEventHandler,0xd33a35bf,0x1c49,0x4f98,0x93,0xab,0x00,0x6e,0x05,0x33,0xfe,0x1c)
-static bool loading=true;
+static bool loading=true,mini=false,wasMax=false;
+static RECT normalRect{};
+static bool darkMenu=true;
+static int visibility=100;
+static void recoverVisibility(){
+    if(!mini||visibility>10)return;
+    visibility=100;
+    SetLayeredWindowAttributes(window,0,255,LWA_ALPHA);
+    if(view)view->PostWebMessageAsString(L"restore-opacity");
+}
+static void compactWindow(const wchar_t* msg){
+    // Fixed protocol: mini:mode,pin,opacity,light.
+    if(lstrlenW(msg)!=14 || msg[6]!=L',' || msg[8]!=L',' || msg[12]!=L',')return;
+    bool want=msg[5]==L'1',pin=msg[7]==L'1';
+    int percent=0;
+    for(int i=9;i<=11;i++){
+        if(msg[i]<L'0'||msg[i]>L'9')return;
+        percent=percent*10+msg[i]-L'0';
+    }
+    if(percent>100)return;
+    visibility=want?percent:100;
+    darkMenu=msg[13]!=L'1';
+    BOOL dark=darkMenu;
+    DwmSetWindowAttribute(window,20,&dark,sizeof(dark));
+    COLORREF caption=dark?RGB(24,24,24):RGB(248,248,248);
+    DwmSetWindowAttribute(window,35,&caption,sizeof(caption));
+    if(!mini&&!want)return;
+    bool change=mini!=want;
+    if(change&&want){
+        wasMax=IsZoomed(window);
+        if(wasMax)ShowWindow(window,SW_RESTORE);
+        GetWindowRect(window,&normalRect);
+    }
+    mini=want;
+    RECT rect=normalRect;
+    if(change&&want){
+        MONITORINFO m{sizeof(m)};GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&m);
+        int dpi=orbitDpi(window);
+        int width=std::min<int>(MulDiv(444,dpi,96),m.rcWork.right-m.rcWork.left);
+        int height=std::min<int>(MulDiv(348,dpi,96),m.rcWork.bottom-m.rcWork.top);
+        rect.left=std::clamp<LONG>(rect.right-width,m.rcWork.left,m.rcWork.right-width);
+        rect.top=std::clamp<LONG>(rect.top,m.rcWork.top,m.rcWork.bottom-height);
+        rect.right=rect.left+width;rect.bottom=rect.top+height;
+    }
+    auto ex=GetWindowLongPtrW(window,GWL_EXSTYLE);
+    if(want&&percent<100){
+        if(!(ex&WS_EX_LAYERED))SetWindowLongPtrW(window,GWL_EXSTYLE,ex|WS_EX_LAYERED);
+        SetLayeredWindowAttributes(window,0,(BYTE)(255*percent/100),LWA_ALPHA);
+    }else if(ex&WS_EX_LAYERED){
+        SetLayeredWindowAttributes(window,0,255,LWA_ALPHA);
+        SetWindowLongPtrW(window,GWL_EXSTYLE,ex&~WS_EX_LAYERED);
+    }
+    SetWindowPos(window,want&&pin?HWND_TOPMOST:HWND_NOTOPMOST,rect.left,rect.top,
+        rect.right-rect.left,rect.bottom-rect.top,SWP_NOACTIVATE|(change?0:SWP_NOMOVE|SWP_NOSIZE));
+    if(change&&!want&&wasMax)ShowWindow(window,SW_MAXIMIZE);
+}
 static void reveal(){
     if(!loading)return;
     loading=false;
@@ -77,6 +132,7 @@ static struct Painted : Handler<ICoreWebView2WebMessageReceivedEventHandler>{
         LPWSTR msg=nullptr;
         if(SUCCEEDED(args->TryGetWebMessageAsString(&msg)) && msg){
             if(loading && !lstrcmpW(msg,L"orbit-painted"))SetTimer(window,43,32,nullptr);
+            if(!wcsncmp(msg,L"mini:",5))compactWindow(msg);
             CoTaskMemFree(msg);
         }
         return S_OK;
@@ -128,6 +184,15 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         return 0;
     }
     switch(msg) {
+        case WM_MEASUREITEM:
+            if(measureTray((MEASUREITEMSTRUCT*)lp))return TRUE;
+            break;
+        case WM_DRAWITEM:
+            if(drawTray((DRAWITEMSTRUCT*)lp))return TRUE;
+            break;
+        case WM_ACTIVATE:
+            if(LOWORD(wp)!=WA_INACTIVE)recoverVisibility();
+            break;
         case WM_ERASEBKGND:
             if(loading)return 1;
             break;
@@ -158,6 +223,7 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         case WM_TIMER:
             if(wp==43){reveal();return 0;}
             if(wp==42 && loading)InvalidateRect(cover?cover:hwnd,nullptr,FALSE);
+            if(wp==41)refreshTray();
             if(wp==41 && view && IsWindowVisible(hwnd) && !IsIconic(hwnd)) view->PostWebMessageAsString(L"tick");
             return 0;
         case WM_CLOSE:
@@ -168,14 +234,20 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             if(lp==WM_RBUTTONUP) {
                 POINT pt; GetCursorPos(&pt);
                 auto menu=CreatePopupMenu();
-                AppendMenuW(menu,MF_STRING,1,english?L"Open Orbit":L"Открыть Orbit");
-                AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
-                AppendMenuW(menu,MF_STRING,2,english?L"Exit":L"Выйти");
+                if(!menu)return 0;
+                initTrayStyle(menu);
+                trayItem(menu,1,english?L"Open Orbit":L"Открыть Orbit");
+                trayItem(menu,3,mini?(english?L"Full window":L"Обычное окно"):(english?L"Mini mode":L"Мини-режим"));
+                appendRows(menu);
+                trayItem(menu,0,nullptr);
+                trayItem(menu,2,english?L"Exit":L"Выйти");
                 SetForegroundWindow(hwnd);
                 int action=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,hwnd,nullptr);
                 DestroyMenu(menu);
+                freeTrayStyle();
                 PostMessageW(hwnd,WM_NULL,0,0);
                 if(action==1) restoreOrbit();
+                if(action==3 && view){restoreOrbit();view->PostWebMessageAsString(L"toggle-mini");}
                 if(action==2) DestroyWindow(hwnd);
             }
             return 0;
@@ -183,7 +255,7 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         case WM_GETMINMAXINFO: {
             const UINT dpi = orbitDpi(hwnd);
             auto info = reinterpret_cast<MINMAXINFO*>(lp);
-            info->ptMinTrackSize = {MulDiv(420,dpi,96),MulDiv(350,dpi,96)};
+            info->ptMinTrackSize = {MulDiv(mini?354:420,dpi,96),MulDiv(mini?180:350,dpi,96)};
             return 0;
         }
         case WM_DPICHANGED: {

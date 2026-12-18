@@ -13,7 +13,7 @@
 <div id="storm" aria-hidden="true"></div>
 <main>
 <header><strong><img src="/logo.png" alt="">Orbit <span>Limits</span></strong>
-<div class="tools"><button id="statsOpen" class="icon" title="Статистика" aria-label="Статистика"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" width="21" height="21"><path d="M4 3v17h17M9 15v-4m5 4V5m5 10V9"/></svg></button><button id="preferences" aria-label="Настройки" title="Настройки"><svg aria-hidden="true" class="pic settings"
+<div class="tools"><div id="miniTools" hidden><button class="icon" id="miniPin" title="Поверх окон" aria-label="Поверх окон"><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3l6 6-3 1-4 5-1 5-9-9 5-1 5-4zM9 15l-6 6"/></svg></button><input id="opacity" aria-label="Видимость окна" title="Видимость окна" type="range" min="0" max="100" step="1" value="100"><output id="opacityText">0%</output></div><button class="icon" id="miniToggle" title="Мини-режим" aria-label="Мини-режим"><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"/></svg></button><button id="statsOpen" class="icon" title="Статистика" aria-label="Статистика"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" width="21" height="21"><path d="M4 3v17h17"/><path d="M9 15v-4"/><path d="M14 15V5"/><path d="M19 15V9"/></svg></button><button id="preferences" aria-label="Настройки" title="Настройки"><svg aria-hidden="true" class="pic settings"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
   height="24"
@@ -102,7 +102,7 @@
   <path d="M12 17h.01" />
   <path d="M16 17h.01" />
 </svg>
-7 дней</button><button data-sort="manual"><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V4L3 8M7 4l4 4m6-4v16l4-4m-4 4-4-4"/></svg>Вручную</button></nav>
+7 дней</button><button data-sort="manual"><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V4L3 8M7 4l4 4m6-4v16l4-4m-4 4-4-4"/></svg>Вручную</button><div id="filters" hidden><select id="groupFilter" aria-label="Группа"></select><select id="colorFilter" aria-label="Метка"></select></div></nav>
 <section class="board">
 <div class="row heading" hidden><span>№</span><span>Аккаунт</span><span>5 часов · сброс</span><span>7 дней · сброс</span></div>
 <div id="cards"></div></section>
@@ -124,6 +124,15 @@
 </svg>
 </template></main>
 <input type="file" id="photoFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+<dialog id="tagEditor" aria-labelledby="tagTitle"><form id="tagForm"><h2 id="tagTitle">Группа и метка</h2>
+<p id="tagName"></p>
+<label for="groupName">Группа</label>
+<input id="groupName" placeholder="Например, Работа" maxlength="32" autocomplete="off">
+<div id="groupChoices"></div>
+<label id="colorTitle">Цветовая метка</label>
+<div id="tagPalette" role="group" aria-labelledby="colorTitle"></div>
+<p role="alert" id="tagError"></p>
+<div class="dialog-actions"><button type="button" class="button secondary" id="tagCancel">Отмена</button><button type="submit" class="button primary" id="tagSave">Сохранить</button></div></form></dialog>
 <div id="actions" role="menu" hidden>
 <button role="menuitem" id="pin"><svg aria-hidden="true" class="pic"
   xmlns="http://www.w3.org/2000/svg"
@@ -140,7 +149,7 @@
   <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
 </svg>
 <span></span></button>
-<button role="menuitem" id="moveUp"><span aria-hidden="true">↑</span>Выше</button><button role="menuitem" id="moveDown"><span aria-hidden="true">↓</span>Ниже</button><button role="menuitem" id="rename"><svg aria-hidden="true" class="pic"
+<button role="menuitem" id="moveUp"><span aria-hidden="true">↑</span>Выше</button><button role="menuitem" id="moveDown"><span aria-hidden="true">↓</span>Ниже</button><button role="menuitem" id="organize"><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 4h9l9 9-8 8-10-10z"/><circle cx="8" cy="8" r="1"/></svg>Группа и метка</button><button role="menuitem" id="rename"><svg aria-hidden="true" class="pic"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
   height="24"
@@ -315,7 +324,7 @@ English</button></div>
 >
   <path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" />
 </svg>
-Ночной режим<input id="theme" type="checkbox" role="switch"></label>
+Ночной режим<input id="theme" type="checkbox" role="switch"></label><label><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18v13H3zM12 17v4M8 21h8"/></svg>Как в Windows<input type="checkbox" id="followWindows" role="switch"></label>
 <label><svg aria-hidden="true" class="pic"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -407,10 +416,19 @@ English</button></div>
   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
   <path d="m7 10 5 5 5-5" />
 </svg>
-Проверять обновления Orbit<input type="checkbox" id="updates" role="switch"></label></section><footer>
+Проверять обновления Orbit<input type="checkbox" id="updates" role="switch"></label></section>
+<button class="button primary" id="updateNow" hidden>Обновить сейчас</button>
+<button type="button" class="button" id="resetPrefs"><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>Сбросить настройки</button>
+<div id="resetStatus" role="status"></div>
+<footer>
 <p class="form-tip"><a id="repoLink" href="https://github.com/runovs/Orbit-Limits" target="_blank" rel="noopener noreferrer" title="GitHub">Orbit Limits · ORBIT_VERSION ↗</a></p>
 <p id="updateStatus" role="status"></p></footer>
-<button class="button primary" id="updateNow" hidden>Обновить сейчас</button>
+</dialog>
+<dialog id="resetConfirm" aria-labelledby="resetTitle" aria-describedby="resetInfo resetKeep">
+<h2 id="resetTitle">Сбросить настройки?</h2>
+<p id="resetInfo">Orbit вернёт исходные настройки, включая язык системы и сортировку по обоим лимитам. Автозапуск отключится.</p>
+<p id="resetKeep">Аккаунты, закрепления, история и шифрование сохранятся.</p>
+<div class="dialog-actions"><button class="button" id="resetCancel" autofocus>Отменить</button><button class="button" id="resetApply">Сбросить</button></div>
 </dialog><dialog id="stats"><div class="dialog-head"><h2>Статистика</h2><button class="icon" aria-label="Закрыть" id="statsClose">×</button></div>
 <div class="period"><b id="deviceLabel">Этот компьютер</b><select id="statsAccount" aria-label="Аккаунт"></select><div><button data-days="1">24 ч</button><button data-days="7">7 дней</button><button data-days="30">30 дней</button></div></div>
 <div class="usageTabs"><button id="tokenTab">Токены на ПК</button><button id="limitTab">Лимиты профиля</button></div>

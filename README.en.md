@@ -10,11 +10,23 @@
 
 Orbit Limits is a Windows desktop app for comparing Codex usage across accounts. Each row shows the remaining five-hour and weekly allowances, local reset times and a countdown.
 
-![Orbit Limits showing five profiles in dark mode](docs/orbit-1.2.0-en.png)
+![Orbit Limits showing five profiles in dark mode](docs/orbit-1.3.0-en.png)
 
-*Screenshots show Orbit Limits 1.2.0 with fictional accounts, generated portraits and sample usage data.*
+*Screenshots show Orbit Limits 1.3.0 with fictional accounts, generated portraits and sample usage data.*
 
-In 1.2.0, drag profiles or use their context menu to reorder them. Streamer mode defaults to on. Token statistics use local Codex logs across accounts on this computer. Quota usage requires two readings within an hour. System settings offer EFS encryption for the current Codex sign-in file. Back up your EFS key and check the status after signing in again. Programs running as the owner can still read the file.
+## Mini mode
+
+Use the corner icon or the tray menu to switch views. Pin the window above other apps and adjust opacity. At 0%, click the tray icon to restore visibility or press Esc while Orbit has focus.
+
+<img src="docs/mini-1.3.0-en.png" width="436" alt="Pinned mini window with reset countdowns and quota estimates">
+
+## Groups and forecasts
+
+Right-click an account and choose **Group and label** to create a group or pick one of six colors. Combine both filters without stopping background checks. [See the group editor](docs/groups-1.3.0-en.png).
+
+Orbit estimates when each allowance may run out using up to 30 days of profile history. Recent readings carry more weight. Long gaps and reset intervals are excluded. Estimates change with usage and appear only when enough data is available.
+
+In Settings, follow the Windows theme or reset preferences. Resetting turns off startup and preserves accounts, labels, pins, history and encryption.
 
 ## Compare accounts
 
@@ -35,15 +47,15 @@ Orbit binds each profile to its first observed email. Switching the external Cod
 
 ### Local tokens · 30 days
 
-![Daily Codex token totals across accounts on this computer](docs/tokens-en.png)
+![Daily Codex token totals across accounts on this computer](docs/tokens-1.3.0-en.png)
 
 ### Profile limits · 24 hours
 
-![Five-hour and weekly quota remaining for one profile, with usage and reset counts](docs/statistics-en.png)
+![Five-hour and weekly quota remaining for one profile, with usage and reset counts](docs/statistics-1.3.0-en.png)
 
 **pp** means percentage points. A drop from 80% to 60% uses 20 pp. Orbit adds up drops across reset periods, so daily usage can exceed 100 pp.
 
-[View the dashboard with lightning enabled](docs/lightning-en.png)
+[View the dashboard with lightning enabled](docs/lightning-1.3.0-en.png)
 
 ## Windows 10 and Windows 11
 
@@ -66,13 +78,13 @@ Choose **Windows Setup** for shortcuts or extract the entire **Portable ZIP** in
 
 Connect the current Codex session or click **Add account** to sign in through OpenAI. Usage refreshes every 1–60 seconds depending on your settings. Orbit slows down requests after errors.
 
-**Moving from preview builds 1.4.1 or 1.4.2?** Install stable 1.2.0 manually once. Keep your portable Data folder private and in place.
+**Moving from preview builds 1.4.1 or 1.4.2?** Install stable 1.3.0 manually once. Keep your portable Data folder private and in place.
 
 ## Security
 
 Orbit verifies the Ed25519 signature of each in-app update before replacing the executable. The signature covers the version and the executable. If verification fails, Orbit stops the update.
 
-The Windows installers and Portable executables for 1.2.0 have no Authenticode signature. Windows may show an unknown publisher warning. Download builds from [GitHub Releases](https://github.com/runovs/Orbit-Limits/releases).
+The Windows installers and Portable executables for 1.3.0 have no Authenticode signature. Windows may show an unknown publisher warning. Download builds from [GitHub Releases](https://github.com/runovs/Orbit-Limits/releases).
 
 ## Updates
 
