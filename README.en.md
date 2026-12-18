@@ -10,7 +10,7 @@
 
 Orbit Limits is a Windows desktop app for comparing Codex usage across accounts. Each row shows the remaining five-hour and weekly allowances, local reset times and a countdown.
 
-![Orbit Limits showing five profiles in dark mode](docs/orbit-en.png)
+![Orbit Limits showing five profiles in dark mode](docs/orbit-1.2.0-en.png)
 
 *Screenshots show Orbit Limits 1.2.0 with fictional accounts, generated portraits and sample usage data.*
 
@@ -40,6 +40,8 @@ Orbit binds each profile to its first observed email. Switching the external Cod
 ### Profile limits · 24 hours
 
 ![Five-hour and weekly quota remaining for one profile, with usage and reset counts](docs/statistics-en.png)
+
+**pp** means percentage points. A drop from 80% to 60% uses 20 pp. Orbit adds up drops across reset periods, so daily usage can exceed 100 pp.
 
 [View the dashboard with lightning enabled](docs/lightning-en.png)
 
