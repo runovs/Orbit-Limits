@@ -88,13 +88,13 @@ Choose **Windows Setup** for shortcuts or extract the entire **Portable ZIP** in
 
 Connect the current Codex session or click **Add account** to sign in through OpenAI. Usage refreshes every 1–60 seconds depending on your settings. Orbit slows down requests after errors.
 
-**Moving from preview builds 1.4.1 or 1.4.2?** Install stable 1.4.0 manually once. Keep your portable Data folder private and in place.
+**Moving from early preview builds released before 1.0.0?** Install stable 1.4.1 manually once. Keep your portable Data folder private and in place.
 
 ## Security
 
 Orbit verifies the Ed25519 signature of each in-app update before replacing the executable. The signature covers the version and the executable. If verification fails, Orbit stops the update.
 
-The Windows installers and Portable executables for 1.4.0 have no Authenticode signature. Windows may show an unknown publisher warning. Download builds from [GitHub Releases](https://github.com/runovs/Orbit-Limits/releases).
+The Windows installers and Portable executables for 1.4.1 have no Authenticode signature. Windows may show an unknown publisher warning. Download builds from [GitHub Releases](https://github.com/runovs/Orbit-Limits/releases).
 
 ## Updates
 

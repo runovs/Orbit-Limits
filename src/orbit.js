@@ -9,7 +9,7 @@ const labels = {
   "Как в Windows":"Follow Windows theme","Мини-режим":"Mini mode","Обычное окно":"Full window","Поверх окон":"Always on top","Видимость окна":"Window opacity",
   "Сбросить настройки":"Reset settings","Сбросить настройки?":"Reset settings?",
   "Сбросить":"Reset","Отменить":"Cancel",
-  "Orbit вернёт исходные настройки, включая язык системы и сортировку по обоим лимитам. Автозапуск отключится.":"Orbit will restore defaults, including the system language and sorting by both limits. Windows startup will turn off.",
+  "Orbit вернёт исходные настройки, включая язык системы и сортировку по обоим лимитам. Автозапуск отключится. Сброшенные аватарки вернутся.":"Orbit will restore defaults, including the system language and sorting by both limits. Windows startup will turn off. Reset avatars will be restored.",
   "Аккаунты, закрепления, история и шифрование сохранятся.":"Accounts, pins, history and encryption will stay intact.","Настройки сброшены":"Settings reset","Не удалось сбросить настройки":"Could not reset settings",
   "Этот компьютер":"This computer","Токены из журналов Codex на этом ПК по всем аккаунтам. Это не проценты лимита.":"Tokens from local Codex logs across accounts on this PC. These are separate from quota percentages.",
   "Вручную":"Manual","Выше":"Move up","Ниже":"Move down","Обновить сейчас":"Update now",
@@ -352,12 +352,12 @@ function limit(id,label,data,weekly=false) {
     const label=!valid?(en?'Learning usage':'Копим данные'):eta>=reset?
       (en?'Likely lasts until reset':'Хватит до сброса'):
       (en?'Runs out ≈ ':'До нуля ≈ ')+timestamp.format(eta*1000);
-    const small=valid&&eta<reset?'≈ '+countdown(eta):valid?(en?'Until reset':'До сброса'):(en?'Learning':'Копим данные');
+    const small=valid&&eta<reset?'≈ '+countdown(eta):valid?'':(en?'Learning':'Копим данные');
     const hint=node('span','forecast',compact?small:label);
     if(valid&&eta<reset)hint.dataset.eta=eta;
     hint.classList.toggle('risk',valid&&eta<reset);
     hint.title=label+' · '+(en?'Estimate based on this profile’s recent pace and history. Long gaps and resets are excluded.':'Оценка по текущему темпу и истории профиля. Долгие перерывы и сбросы исключены.');
-    section.append(hint);
+    if(!compact||small)section.append(hint);
     section.title=label+' · '+t('Сброс ')+timestamp.format(reset*1000);
   }
   return section;
@@ -717,7 +717,7 @@ $('pin').onclick = async () => {
 };
 let photoTarget;
 async function savePhoto(id,photo) {
-  const next = profiles.map(item => item.id === id ? {...item,photo} : item);
+  const next = profiles.map(item => item.id === id ? {...item,photo,previousPhoto:photo?undefined:item.photo} : item);
   if (await store(next)){render();return true}return false;
 }
 $('photo').onclick = () => {
@@ -1279,6 +1279,10 @@ $('resetApply').onclick=async()=>{
   $('resetCancel').disabled=true;
   dialog.oncancel=e=>e.preventDefault();
   try{
+    if(profiles.some(p=>!p.photo&&p.previousPhoto)){
+      const restored=profiles.map(p=>!p.photo&&p.previousPhoto?{...p,photo:p.previousPhoto,previousPhoto:undefined}:p);
+      if(!await store(restored))throw new Error('Avatar restore failed');
+    }
     clearTimeout(saveTimer);
     clearTimeout(configTimer);
     for(const key of [settingsKey,'orbit.mini','orbit.lang','orbit.order','orbit.updates'])localStorage.removeItem(key);

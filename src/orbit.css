@@ -306,12 +306,12 @@ dialog::backdrop {backdrop-filter:blur(4px);background:#0003}
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 32' preserveAspectRatio='none'%3E%3Cpath fill='%23b5f0ff' d='M1 26Q-1 7 19 5C70 -3 155 13 232 6S356 3 412 6S492 1 551 3Q590 3 595 12Q600 2 625 3Q720 -2 719 25Q717 36 710 25Q699 30 688 15H636Q620 26 610 15Q600 22 595 14Q583 31 570 20Q540 32 508 14H73Q58 26 46 16Q38 29 26 16Q18 31 10 23Q5 36 1 26Z'/%3E%3C/svg%3E") center/100% 100% no-repeat
 }
 .winter .board {margin-top:24px;padding-top:9px}
-.winter #add::before {height:11px;top:-1px;left:10px;width:calc(100% - 20px)}
+.winter #add::before {height:11px;inset:-4px 13px auto;width:auto;background-size:100% 100%}
 .winter main::after {content:"";position:fixed;bottom:0;left:0;right:0;height:32px;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 900 48' preserveAspectRatio='none'%3E%3Cpath fill='%23b5f0ff' d='M0 10Q50 -3 147 16T290 18T444 26T603 18T770 10T900 16V48H0Z'/%3E%3C/svg%3E") center/100% 100%}
 .winter main {padding-bottom:54px}
 #add,.light #add {background:#fff;color:#161616;border:0;box-shadow:0 1px 5px #0002}
 #add:hover {background:#f1f3f6}
-.winter #add::before {background-color:transparent;filter:drop-shadow(0 1px 0 #98d7e8)}
+.winter #add::before {background-color:transparent;filter:drop-shadow(0 1px 0 #86d6ec)}
 #settings input[type=checkbox] {margin-left:auto;position:relative}
 #settings input[type=checkbox]::before {position:absolute;top:50%;left:-2px;margin:0;box-sizing:border-box;width:21px;height:21px;transform:translateY(-50%)}
 #settings input[type=checkbox]:checked::before {transform:translate(16px,-50%)}
