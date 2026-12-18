@@ -10,9 +10,9 @@
 
 Orbit Limits is a Windows desktop app for comparing Codex usage across accounts. Each row shows the remaining five-hour and weekly allowances, local reset times and a countdown.
 
-![Orbit Limits showing five profiles in dark mode](docs/orbit.png)
+![Orbit Limits showing five profiles in dark mode](docs/orbit-en.png)
 
-*The screenshot uses fictional profiles, generated portraits and sample limits.*
+*Screenshots show Orbit Limits 1.2.0 with fictional accounts, generated portraits and sample usage data.*
 
 In 1.2.0, drag profiles or use their context menu to reorder them. Streamer mode defaults to on. Token statistics use local Codex logs across accounts on this computer. Quota usage requires two readings within an hour. System settings offer EFS encryption for the current Codex sign-in file. Back up your EFS key and check the status after signing in again. Programs running as the owner can still read the file.
 
@@ -33,7 +33,15 @@ The chart button opens the last 24 hours, 7 days or 30 days of observations. Per
 
 Orbit binds each profile to its first observed email. Switching the external Codex account or connecting an already tracked email will flag a conflict. Restore the original sign-in or add a separate profile. Different workspaces with the same email are treated as duplicates.
 
-[Example chart](docs/statistics.png) · [Lightning](docs/lightning.png)
+### Local tokens · 30 days
+
+![Daily Codex token totals across accounts on this computer](docs/tokens-en.png)
+
+### Profile limits · 24 hours
+
+![Five-hour and weekly quota remaining for one profile, with usage and reset counts](docs/statistics-en.png)
+
+[View the dashboard with lightning enabled](docs/lightning-en.png)
 
 ## Windows 10 and Windows 11
 
