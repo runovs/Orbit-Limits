@@ -1,9 +1,17 @@
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows,windows_subsystem = "windows")]
+#[cfg(unix)] mod portable;
+#[cfg(unix)] mod unix;
+#[cfg(unix)] use unix::{cli,vault,current_efs,local_root};
+#[cfg(windows)]
 mod cli;
 mod update;
-mod usage;
+mod platform;
+use platform::{Desktop,Platform};
+#[cfg(unix)] mod keys;
+use orbit_limits::{usage,forecast,codex_home};
 mod monitor;
-mod forecast;
+
+#[cfg(windows)]
 mod vault;
 use std::io::Read;
 use serde_json::{Value, json};
@@ -27,6 +35,7 @@ struct Codex {
     child: Child,
     input: Option<ChildStdin>,
     output: Receiver<Value>,
+    auth_stamp: Option<std::time::SystemTime>,
 }
 
 impl Drop for Codex {
@@ -37,11 +46,18 @@ impl Drop for Codex {
     }
 }
 
+fn valid_host(host:&str)->bool{
+    !host.is_empty() && host.len()<=100 && host.as_bytes()[0].is_ascii_alphanumeric()
+        && host.bytes().all(|c|c.is_ascii_alphanumeric() || b"._-".contains(&c))
+}
+fn ssh_alias(id:&str)->Option<&str>{
+    id.strip_prefix("ssh-").filter(|h|valid_host(h)&&!h.bytes().any(|b|b.is_ascii_uppercase()))
+}
+fn monitor_id(id:&str)->bool{id=="current"||valid_id(id)||ssh_alias(id).is_some()}
 fn remote_host() -> Result<Option<String>> {
     let Some(value) = std::env::var_os("ORBIT_SSH_HOST") else { return Ok(None) };
     let host = value.to_str().ok_or("Проверь имя хоста ORBIT_SSH_HOST.")?;
-    if host.is_empty() || host.len() > 100 || !host.as_bytes()[0].is_ascii_alphanumeric()
-        || !host.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)) {
+    if !valid_host(host) {
         return Err("Проверь имя хоста ORBIT_SSH_HOST.");
     }
     Ok(Some(host.to_owned()))
@@ -56,6 +72,7 @@ fn data_root() -> PathBuf {
     }
 }
 
+#[cfg(windows)]
 fn local_root() -> PathBuf {
     let exe = std::env::current_exe().expect("application path");
     let folder = exe.parent().unwrap();
@@ -67,30 +84,32 @@ fn local_root() -> PathBuf {
 
 impl Codex {
     fn start(profile: &str) -> Result<Self> {
-        let mut command = if let Some(host) = remote_host()? {
-            if profile != "current" { return Err("Для SSH выбери текущий профиль Codex."); }
-            let ssh_path = std::env::var_os("ORBIT_SSH_EXE").map(PathBuf::from).unwrap_or_else(|| {
-                let windows = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()));
-                let native = windows.join("Sysnative/OpenSSH/ssh.exe");
-                if native.is_file() { native } else { windows.join("System32/OpenSSH/ssh.exe") }
-            });
+
+        let target=match ssh_alias(profile){
+            Some(alias)=>Some(alias.to_owned()),
+            None if profile=="current"=>remote_host()?,
+            None if valid_id(profile)=>None,
+            _=>return Err("Invalid profile")
+        };
+        let mut command = if let Some(host) = target {
+            let ssh_path=std::env::var_os("ORBIT_SSH_EXE").map(PathBuf::from).unwrap_or_else(Desktop::ssh);
             if !ssh_path.is_absolute() || !ssh_path.is_file() { return Err("Задай полный путь к SSH в ORBIT_SSH_EXE."); }
             let mut ssh = Command::new(ssh_path);
-            ssh.args(["-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oForwardAgent=no", "-oClearAllForwardings=yes", "-oConnectTimeout=8", &host, "codex"]);
+            ssh.args(["-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oForwardAgent=no", "-oClearAllForwardings=yes", "-oConnectTimeout=8","-oServerAliveInterval=15","-oServerAliveCountMax=2","-oRequestTTY=no", &host, "codex"]);
             ssh
-        } else { Command::new(cli::resolve().ok_or("Codex CLI не найден. Установи Codex или задай ORBIT_CODEX_EXE.")?) };
+        } else { Command::new(Desktop::cli().ok_or("Codex CLI не найден. Установи Codex или задай ORBIT_CODEX_EXE.")?) };
         command.args(["app-server", "--listen", "stdio://"])
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-        if profile != "current" {
+        if profile != "current" && ssh_alias(profile).is_none() {
             let dir = data_root().join("profiles").join(profile);
             std::fs::create_dir_all(&dir).map_err(|_| "Не удалось создать папку профиля.")?;
-            vault::protect(&dir)?;
+            Desktop::protect(&dir)?;
             let auth = dir.join("auth.json");
             if auth.try_exists().map_err(|_| "Ошибка доступа к профилю.")? {
-                vault::protect(&auth)?;
+                Desktop::protect(&auth)?;
             }
             command.env("CODEX_HOME", dir);
-            command.args(["-c", "cli_auth_credentials_store=file"]);
+            command.args(["-c", Desktop::CREDENTIAL_POLICY]);
         }
         #[cfg(windows)]
         {
@@ -115,7 +134,7 @@ impl Codex {
                 }
             }
         });
-        let mut client = Self { child, input: Some(input), output };
+        let mut client = Self { child, input: Some(input), output, auth_stamp:auth_stamp(profile) };
         client.call(1, "initialize", json!({
             "clientInfo": {"name": "orbit_limits", "title": "Orbit Limits", "version": env!("CARGO_PKG_VERSION")}
         }))?;
@@ -151,6 +170,7 @@ impl Codex {
     }
 }
 
+#[cfg(windows)]
 fn current_efs(enable:bool)->Result<Value>{
     use std::os::windows::fs::MetadataExt;
     let unavailable=||Ok(json!({"state":"missing"}));
@@ -162,13 +182,16 @@ fn current_efs(enable:bool)->Result<Value>{
     if !meta.is_file() || meta.file_attributes()&0x400!=0{return unavailable()}
     if meta.file_attributes()&0x4000!=0{return Ok(json!({"state":"encrypted"}))}
     if !enable{return Ok(json!({"state":"plain"}))}
-    vault::protect(&file)?;
+    Desktop::protect(&file)?;
     current_efs(false)
 }
 
-fn codex_home()->Option<PathBuf>{
-    std::env::var_os("CODEX_HOME").map(PathBuf::from)
-        .or_else(||std::env::var_os("USERPROFILE").map(|p|PathBuf::from(p).join(".codex")))
+
+
+fn auth_stamp(profile:&str)->Option<std::time::SystemTime>{
+    if ssh_alias(profile).is_some() || (profile=="current"&&std::env::var_os("ORBIT_SSH_HOST").is_some()){return None}
+    let home=if profile=="current"{codex_home()?}else{data_root().join("profiles").join(profile)};
+    std::fs::metadata(home.join("auth.json")).ok()?.modified().ok()
 }
 
 fn profile_claims(profile:&str)->Option<Value>{
@@ -184,7 +207,7 @@ fn profile_claims(profile:&str)->Option<Value>{
 fn profile_details(profile:&str,email:&Value)->Option<Value>{
     let claims=profile_claims(profile)?;
     if !claims["email"].as_str()?.eq_ignore_ascii_case(email.as_str()?){return None}
-    Some(json!({"name":claims["name"],"picture":claims["picture"]}))
+    Some(json!({"name":claims["name"],"picture":claims["picture"],"subject":claims["sub"]}))
 }
 
 use std::sync::{Arc, LazyLock, Mutex};
@@ -196,7 +219,9 @@ fn forget(profile: &str) {
     SESSIONS.lock().unwrap().remove(profile);
 }
 
-fn snapshot(profile: &str) -> Result<Value> {
+fn snapshot(profile: &str) -> Result<Value> { query(profile,false,false) }
+fn query(profile:&str,profile_only:bool, renew:bool)->Result<Value>{
+
     match LOGINS.lock().unwrap().get(profile).copied() {
         Some(false) => return Ok(json!({"pending":true})),
         Some(true) => return Err("Вход не завершён. Попробуй снова."),
@@ -204,23 +229,32 @@ fn snapshot(profile: &str) -> Result<Value> {
     }
     let session = SESSIONS.lock().unwrap().entry(profile.to_owned()).or_default().clone();
     let mut guard = session.lock().unwrap();
-    if guard.is_none() { *guard = Some(Codex::start(profile)?); }
-    let result = read_limits(profile, guard.as_mut().unwrap());
+    if guard.as_ref().is_some_and(|c|c.auth_stamp!=auth_stamp(profile)){*guard=None}
+    if guard.is_none() {
+        *guard=Some(Codex::start(profile).map_err(|e|if ssh_alias(profile).is_some(){
+            "SSH: проверь подключение, ключ хоста и доступность Codex на сервере."
+        }else{e})?);
+    }
+    let result = read_limits(profile, guard.as_mut().unwrap(),profile_only,renew);
     if result.as_ref().map_or(true, |v| v.get("error").is_some()) {
         *guard = None;
     }
     result
 }
 
-fn read_limits(profile: &str, codex: &mut Codex) -> Result<Value> {
-    let account = codex.call(2, "account/read", json!({"refreshToken": false}))?;
+fn read_limits(profile: &str, codex: &mut Codex, profile_only:bool, renew:bool) -> Result<Value> {
+    let account = codex.call(2, "account/read", json!({"refreshToken": renew}))?;
+    let response_user=account["userId"].as_str();
     let account = &account["account"];
     if account["type"] != "chatgpt" && account["email"].as_str().is_none() {
         return Err("Для чтения лимитов нужен вход в Codex через аккаунт ChatGPT.");
     }
-    let details = if std::env::var_os("ORBIT_SSH_HOST").is_some() { Value::Null } else { profile_details(profile, &account["email"]).unwrap_or(Value::Null) };
+    let details = if ssh_alias(profile).is_some() || (profile=="current"&&std::env::var_os("ORBIT_SSH_HOST").is_some()) { Value::Null } else { profile_details(profile, &account["email"]).unwrap_or(Value::Null) };
     let identity = json!({"email": account["email"], "plan": account["planType"],
-        "name":details["name"], "picture":details["picture"]});
+        "name":account["name"].as_str().or(details["name"].as_str()),
+        "picture":account["picture"].as_str().or(details["picture"].as_str()),
+        "subject":details["subject"].as_str(),"apiUser":response_user});
+    if profile_only{return Ok(json!({"identity":identity}))}
     match codex.call(3, "account/rateLimits/read", json!({})) {
         Ok(result) => {
             let categorized = &result["rateLimitsByLimitId"]["codex"];
@@ -340,11 +374,27 @@ fn handle(mut req: Request, token: &str) {
             let _ = req.respond(response);
         }
         ("GET", "/") => respond(req, 200, "text/html; charset=utf-8", include_str!("index.html").replace("ORBIT_VERSION",env!("CARGO_PKG_VERSION"))
+            .replace("ORBIT_PLATFORM",if cfg!(target_os="macos"){"macOS"}else if cfg!(target_os="linux"){"Linux"}else{"Windows"})
             .replace("ORBIT_MODE",if std::env::var_os("ORBIT_SSH_HOST").is_some() {"ssh"} else {"local"})),
         ("GET", "/orbit.css") => respond(req, 200, "text/css; charset=utf-8", include_str!("orbit.css").into()),
         ("GET", "/orbit.js") => respond(req, 200, "text/javascript; charset=utf-8", include_str!("orbit.js").into()),
         ("POST", _) if header("Origin") == Some(URL.as_str()) && header("X-Orbit-Token") == Some(token) => {
+            #[cfg(unix)]
+            if !matches!(path.as_str(),"/api/health/local"|"/api/usage/local"|"/api/monitor/config"|"/api/monitor/wake"|"/api/monitor/states"|"/api/monitor/history"|"/api/monitor/annual"|"/api/read/current"|"/api/monitor/refresh"|"/api/vault/list"|"/api/vault/save"|"/api/vault/export"|"/api/vault/prefs"|"/api/vault/settings"|"/api/monitoring/current"|"/api/window/command"|"/api/updates/status"|"/api/updates/enable"|"/api/updates/disable"|"/api/updates/install"|"/api/updates/restart"|"/api/avatar/import"|"/api/window/mini"|"/api/window/open"|"/api/monitor/startup") && !matches!(path.split('/').collect::<Vec<_>>().as_slice(),["","api","login"|"logout"|"read",id] if valid_id(id) || ssh_alias(id).is_some()) {
+                return respond(req,403,"application/json",json!({"error":"Unavailable on this platform"}).to_string())
+            }
             let result = match path.split('/').collect::<Vec<_>>().as_slice() {
+                #[cfg(unix)]
+                ["","api","window",action]=>{
+                    let mut b=Vec::new();
+                    match req.as_reader().take(8193).read_to_end(&mut b){
+                        Ok(n) if n<=64 && *action=="command"=>portable::command(&b),
+                        Ok(n) if n<=8192 && *action=="mini"=>portable::mini(&b),
+                        Ok(n) if n<=8192=>{portable::open(std::str::from_utf8(&b).unwrap_or(""));Ok(json!({}))},
+                        _=>Err("Invalid action")
+                    }
+                }
+                ["", "api", "health", "local"] => Ok(json!({"cli":Desktop::cli().is_some(),"remote":remote_host().ok().flatten().is_some()})),
                 ["", "api", "efs", "status"] => current_efs(false),
                 ["", "api", "efs", "enable"] => current_efs(true),
                 ["", "api", "monitor", action] => {
@@ -359,10 +409,18 @@ fn handle(mut req: Request, token: &str) {
                     let _=std::fs::remove_file(data_root().join("avatar-pending.dpapi"));
                     Ok(json!({}))
                 }
+                #[cfg(unix)]
+                ["","api","vault","export"]=>{
+                    let mut b=Vec::new();
+                    match req.as_reader().take(32000001).read_to_end(&mut b){
+                        Ok(51..=32000000) if b.starts_with(b"ORBIT15")=>portable::export(&b),
+                        _=>Err("Invalid archive")
+                    }
+                }
                 ["", "api", "vault", action] => {
                     let mut body = Vec::new();
                     match req.as_reader().take(524289).read_to_end(&mut body) {
-                        Ok(n) if n <= 524288 => vault::vault(action,body),
+                        Ok(n) if n <= 524288 => Desktop::vault(action,body),
                         _ => Err("Ошибка записи профилей."),
                     }
                 }
@@ -375,12 +433,12 @@ fn handle(mut req: Request, token: &str) {
                 }
                 ["", "api", "updates", action] => update::handle(action),
                 ["", "api", "read", "current"] => monitor::cached("current"),
-                ["", "api", "read", profile] if valid_id(profile) => monitor::cached(profile),
+                ["", "api", "read", profile] if monitor_id(profile) => monitor::cached(profile),
                 ["", "api", "login", profile] if valid_id(profile) => begin_login(profile),
                 ["", "api", "logout", profile] if valid_id(profile) => {
                     stop_login(profile);
                     forget(profile);
-                    if !data_root().join("profiles").join(profile).join("auth.json").exists() {
+                    if cfg!(windows) && !data_root().join("profiles").join(profile).join("auth.json").exists() {
                         Ok(json!({}))
                     } else { Codex::start(profile).and_then(|mut codex| codex.call(2, "account/logout", json!({}))) }
                 }
@@ -404,9 +462,9 @@ fn valid_id(id: &str) -> bool {
     })
 }
 
+#[cfg(windows)]
 unsafe extern "C" {
     fn restore_existing();
-    fn desktop(url: *const u16, data: *const u16);
 }
 
 // An optional local avatar import is consumed once by the authenticated window.
@@ -432,28 +490,25 @@ fn import_photo() {
     *PHOTO_IMPORT.lock().unwrap() = Some(json!({"name":args[2].to_string_lossy(),"image":image,"crop":args.get(4).map(|arg| arg.to_string_lossy())}));
 }
 
+#[cfg(windows)]
 fn main() {
+    update::startup_check();
     if let Some(pid)=std::env::args_os().nth(1).and_then(|a|a.to_str()?.strip_prefix("--restart-after=")?.parse::<u32>().ok()){
         unsafe extern "C"{fn wait_previous(pid:u32);}
         unsafe{wait_previous(pid)}
     }
     import_photo();
     std::thread::spawn(monitor::run);
-    let path = data_root().join("WebView");
-    std::fs::create_dir_all(&path).expect("WebView profile directory");
-    use std::os::windows::ffi::OsStrExt;
-    let data: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     let mut random = [0; 32];
     getrandom::getrandom(&mut random).expect("secure random bytes");
     let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-    let url: Vec<u16> = format!("{}/#{token}", URL.as_str()).encode_utf16().chain([0]).collect();
+    let url=format!("{}/#{token}",URL.as_str());
     let Ok(server) = Server::http(HOST.as_str()) else {
         unsafe { restore_existing(); }
         return;
     };
     std::thread::spawn(move || serve(server,token));
-    // Both strings outlive the native message loop.
-    unsafe { desktop(url.as_ptr(), data.as_ptr()); }
+    Desktop::show(&url);
 }
 
 fn serve(server: Server, token: String) {
@@ -478,6 +533,7 @@ fn serve(server: Server, token: String) {
 
 
 
+#[cfg(windows)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mini_bounds(mode:i32,values:*mut i32)->bool{
     let path=data_root().join("mini-bounds.json");
@@ -492,4 +548,25 @@ pub unsafe extern "C" fn mini_bounds(mode:i32,values:*mut i32)->bool{
     if !saved[0..2].iter().all(|v|(-500000..500000).contains(v))
        || !saved[2..4].iter().all(|v|(80..65536).contains(v)) || !(48..=960).contains(&saved[4]){return false}
     data.copy_from_slice(&saved);true
+}
+
+#[cfg(unix)]
+fn main(){
+    // Before spawning threads. On software-rendered desktops avoid extra WebKit layers.
+    #[cfg(target_os="linux")]
+    if std::env::var("LIBGL_ALWAYS_SOFTWARE").is_ok_and(|v|v=="1"||v.eq_ignore_ascii_case("true")) && std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none(){
+        unsafe{std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE","1")};
+    }
+    update::startup_check();
+    import_photo();
+    portable::init();
+    std::env::set_current_dir("/").expect("working directory");
+    let server=Server::http(HOST.as_str()).expect("Orbit port unavailable");
+    let mut random=[0u8;32];
+    getrandom::getrandom(&mut random).expect("system random");
+    let token:String=random.iter().map(|b|format!("{b:02x}")).collect();
+    let url=format!("{}/#{token}",URL.as_str());
+    std::thread::spawn(monitor::run);
+    std::thread::spawn(move||serve(server,token));
+    Desktop::show(&url);
 }

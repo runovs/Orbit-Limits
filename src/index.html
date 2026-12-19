@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/orbit.css">
 <script src="/orbit.js" defer></script>
 </head>
-<body data-mode="ORBIT_MODE">
+<body data-platform="ORBIT_PLATFORM" data-mode="ORBIT_MODE">
 <div class="winter-snow" aria-hidden="true"></div>
 <div id="storm" aria-hidden="true"></div>
 <main>
@@ -31,7 +31,7 @@
 <section class="toolbar">
 <div><h1>Аккаунты Codex <small id="count"></small></h1></div>
 <div class="controls">
-<button class="button secondary" id="local" hidden>Текущий профиль Codex</button><button class="button primary" id="add"><svg aria-hidden="true" class="pic user-plus"
+<button class="button secondary" id="sshOpen" disabled>SSH</button><button class="button secondary" id="local" hidden>Текущий профиль Codex</button><button class="button primary" id="add"><svg aria-hidden="true" class="pic user-plus"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
   height="24"
@@ -102,7 +102,7 @@
   <path d="M12 17h.01" />
   <path d="M16 17h.01" />
 </svg>
-7 дней</button><button data-sort="manual"><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V4L3 8M7 4l4 4m6-4v16l4-4m-4 4-4-4"/></svg>Вручную</button><div id="filters" hidden><select id="groupFilter" aria-label="Группа"></select><select id="colorFilter" aria-label="Метка"></select></div></nav>
+7 дней</button><button data-sort="eta" id="etaSort">Прогноз</button><button data-sort="manual"><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V4L3 8M7 4l4 4m6-4v16l4-4m-4 4-4-4"/></svg>Вручную</button><div id="filters" hidden><select id="groupFilter" aria-label="Группа"></select><select id="colorFilter" aria-label="Метка"></select></div></nav>
 <section class="board">
 <div class="row heading" hidden><span>№</span><span>Аккаунт</span><span>5 часов · сброс</span><span>7 дней · сброс</span></div>
 <div id="cards"></div></section>
@@ -134,6 +134,22 @@
 <p role="alert" id="tagError"></p>
 <div class="dialog-actions"><button type="button" class="button secondary" id="tagCancel">Отмена</button><button type="submit" class="button primary" id="tagSave">Сохранить</button></div></form></dialog>
 <div id="actions" role="menu" hidden>
+<button role="menuitem" id="rename"><svg aria-hidden="true" class="pic"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+  <path d="m15 5 4 4" />
+</svg>
+Переименовать</button>
+<button role="menuitem" id="organize"><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 4h9l9 9-8 8-10-10z"/><circle cx="8" cy="8" r="1"/></svg>Группа и метка</button>
 <button role="menuitem" id="pin"><svg aria-hidden="true" class="pic"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -149,21 +165,9 @@
   <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
 </svg>
 <span></span></button>
-<button role="menuitem" id="moveUp"><span aria-hidden="true">↑</span>Выше</button><button role="menuitem" id="moveDown"><span aria-hidden="true">↓</span>Ниже</button><button role="menuitem" id="organize"><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 4h9l9 9-8 8-10-10z"/><circle cx="8" cy="8" r="1"/></svg>Группа и метка</button><button role="menuitem" id="rename"><svg aria-hidden="true" class="pic"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
-  <path d="m15 5 4 4" />
-</svg>
-Переименовать</button>
+<button role="menuitem" id="reloadProfile"><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6M4 19v-6h6M5 8a8 8 0 0 1 15 3M4 13a8 8 0 0 0 15 3"/></svg><span>Обновить</span></button>
+<button role="menuitem" id="moveUp"><span aria-hidden="true">↑</span>Выше</button>
+<button role="menuitem" id="moveDown"><span aria-hidden="true">↓</span>Ниже</button>
 <button role="menuitem" id="photo"><svg aria-hidden="true" class="pic"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -180,8 +184,6 @@
   <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
 </svg>
 Выбрать аватарку</button>
-<button role="menuitem" id="resetPhoto"><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
-Сбросить аватарку</button>
 <button role="menuitem" id="remove"><svg aria-hidden="true" class="pic"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -224,6 +226,17 @@
 <div class="dialog-actions"><button class="button secondary" id="cancelRemoval" autofocus>Отмена</button>
 <button id="approve" class="button" disabled>Удалить</button></div>
 </dialog>
+<dialog id="sshManager" aria-labelledby="sshHeading">
+<form id="sshForm">
+<div class="dialog-head"><h2 id="sshHeading">Multi-SSH</h2><button type="button" class="icon" id="sshClose"></button></div>
+<p class="form-tip" id="sshHelp"></p>
+<div id="sshRows"></div>
+<label for="sshInput" id="sshHosts"></label>
+<textarea spellcheck="false" autocomplete="off" id="sshInput" rows="3" maxlength="3232" placeholder="work-laptop&#10;build-server"></textarea>
+<p role="alert" id="sshError"></p>
+<button id="sshApply" class="button primary"></button>
+</form>
+</dialog>
 <dialog id="editor">
 <form id="profile-form">
  <div class="dialog-head"><h2 id="dialog-title">Добавить аккаунт</h2><button class="icon" type="button" id="close" aria-label="Закрыть"><svg aria-hidden="true" class="pic x"
@@ -242,6 +255,8 @@
 </svg>
 </button></div>
  <label>Имя профиля<input id="name" maxlength="60" placeholder="Например, Личный"></label>
+ <img hidden id="photoDraft" width="56" height="56" alt="" style="border-radius:50%">
+ <p class="form-tip" id="pasteTip" hidden></p>
  <p class="form-tip" id="form-tip">Вход откроется на сайте OpenAI.</p>
  <div class="dialog-actions">
    <button id="current" type="button" class="button secondary">Текущий профиль Codex</button>
@@ -249,7 +264,7 @@
  </div>
 </form>
 </dialog>
-<dialog id="settings">
+<dialog id="settings"><div id="settingsScroll">
 <div class="dialog-head"><h2>Настройки</h2><button class="icon" id="done" aria-label="Закрыть"><svg aria-hidden="true" class="pic x"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -371,7 +386,7 @@ English</button></div>
 </svg>
 <span id="effectSpeed">Скорость снега</span> <output id="rate"></output><input type="range" min="0.25" max="3" step="0.25" id="speed"></label>
 </div></div></section>
-<h3>Уведомления</h3><section class="group"><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20h4"/></svg>Мало лимита<input type="checkbox" role="switch" id="low"></label><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v6h6M4 10a8 8 0 1 1 2 8"/></svg>Лимит восстановился<input type="checkbox" role="switch" id="resetAlerts"></label><label><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 19 19 5"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg>Порог предупреждения<output id="thresholdText"></output><input id="threshold" type="range" min="1" max="99" value="20"></label></section><h3>Система</h3><section class="group"><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>Запускать с Windows<input type="checkbox" role="switch" id="startup"></label><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10V4h18v6M3 14h5l2 3h4l2-3h5v6H3z"/></svg>При закрытии сворачивать в трей<input type="checkbox" role="switch" id="tray"></label><div id="efsBox"><span id="efsStatus" role="status"></span><button type="button" class="button" id="efsEnable" hidden></button></div><p id="systemError" role="status"></p></section><h3>Обновления</h3><section class="group">
+<h3>Уведомления</h3><section class="group"><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20h4"/></svg>Мало лимита<input type="checkbox" role="switch" id="low"></label><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v6h6M4 10a8 8 0 1 1 2 8"/></svg>Лимит восстановился<input type="checkbox" role="switch" id="resetAlerts"></label><label><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 19 19 5"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg>Порог предупреждения<output id="thresholdText"></output><input id="threshold" type="range" min="1" max="99" value="20"></label></section><h3>Система</h3><section class="group"><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10M6 5a9 9 0 1 0 12 0"/></svg>Запускать с Windows<input type="checkbox" role="switch" id="startup"></label><label><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10V4h18v6M3 14h5l2 3h4l2-3h5v6H3z"/></svg>При закрытии — в трей<input type="checkbox" role="switch" id="tray"></label><div id="efsBox"><span id="efsStatus" role="status"></span><button type="button" class="button" id="efsEnable" hidden></button></div><p id="systemError" role="status"></p></section><h3>Обновления</h3><section class="group">
 <label><svg aria-hidden="true" class="pic clock"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -404,23 +419,24 @@ English</button></div>
 </svg>
 Проверять обновления Orbit<input type="checkbox" id="updates" role="switch"></label></section>
 <button class="button primary" id="updateNow" hidden>Обновить сейчас</button>
-<button type="button" class="button" id="resetPrefs"><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>Сбросить настройки</button>
+<div id="plusPrefs"></div><button type="button" class="button" id="resetPrefs"><svg class="pic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>Сбросить настройки</button>
 <div id="resetStatus" role="status"></div>
 <footer>
 <p class="form-tip"><a id="repoLink" href="https://github.com/runovs/Orbit-Limits" target="_blank" rel="noopener noreferrer" title="GitHub">Orbit Limits · ORBIT_VERSION ↗</a></p>
 <p id="updateStatus" role="status"></p></footer>
-</dialog>
+</div></dialog>
 <dialog id="resetConfirm" aria-labelledby="resetTitle" aria-describedby="resetInfo resetKeep">
 <h2 id="resetTitle">Сбросить настройки?</h2>
 <p id="resetInfo">Orbit вернёт исходные настройки, включая язык системы и сортировку по обоим лимитам. Автозапуск отключится. Сброшенные аватарки вернутся.</p>
 <p id="resetKeep">Аккаунты, закрепления, история и шифрование сохранятся.</p>
 <div class="dialog-actions"><button class="button" id="resetCancel" autofocus>Отменить</button><button class="button" id="resetApply">Сбросить</button></div>
-</dialog><dialog id="stats"><div class="dialog-head"><h2>Статистика</h2><button class="icon" aria-label="Закрыть" id="statsClose">×</button></div>
+</dialog><dialog id="stats"><div class="dialog-head"><h2>Статистика</h2><button class="icon" aria-label="Закрыть" id="statsClose"></button></div>
 <div class="period"><b id="deviceLabel">Этот компьютер</b><select id="statsAccount" aria-label="Аккаунт"></select><div><button data-days="1">24 ч</button><button data-days="7">7 дней</button><button data-days="30">30 дней</button><button data-days="365">Год</button></div></div>
 <div class="usageTabs"><button id="tokenTab">Токены на ПК</button><button id="limitTab">Лимиты профиля</button></div>
 <div id="yearMode" hidden><button data-col="0">5 часов</button><button data-col="1">7 дней</button></div>
 <div id="metrics"></div><div id="chart"></div><div class="legend"><span>5 часов</span><span>7 дней</span></div>
 <p class="hint" id="tokenHint">Токены из журналов Codex на этом ПК по всем аккаунтам. Это не проценты лимита.</p><p class="hint" id="limitHint">График показывает остаток в процентах. Расход — сумма зафиксированных снижений в процентных пунктах. Пропущенные периоды не учитываются.</p>
-</dialog><aside id="updateToast" hidden role="status"><div><img src="/logo.png" width="38" alt=""><div><strong id="toastTitle"></strong><p id="toastBody"></p></div></div><div class="toastBtns"><button id="later">Позже</button><button id="installUpdate">Обновить</button></div></aside></body>
+</dialog><aside id="updateToast" hidden role="status"><div><img src="/logo.png" width="38" alt=""><div><strong id="toastTitle"></strong><p id="toastBody"></p></div></div><div class="toastBtns"><button id="later">Позже</button><button id="installUpdate">Обновить</button></div></aside><dialog id="plus"></dialog><dialog id="avatarChoice"><div class="dialog-head"><h2>Аватарка</h2><button class="icon" id="avatarCancel"></button></div><div class="actions15"><button class="button primary" id="avatarChoose">Выбрать аватарку</button><button class="button" id="resetPhoto"><svg class="pic" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg>
+Сбросить аватарку</button></div></dialog></body>
 </html>
 

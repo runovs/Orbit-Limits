@@ -1,4 +1,4 @@
-use crate::{valid_id, Result};
+use crate::{monitor_id, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::os::windows::ffi::OsStrExt;
@@ -39,7 +39,7 @@ fn profiles(bytes: &[u8]) -> Result<Value> {
     let list: Value = serde_json::from_slice(bytes).map_err(|_| invalid)?;
     for item in list.as_array().ok_or(invalid)? {
         let id = item["id"].as_str().ok_or(invalid)?;
-        if id != "current" && !valid_id(id) { return Err(invalid); }
+        if !monitor_id(id) { return Err(invalid); }
         if item["name"].as_str().unwrap_or("").chars().count() > 100 { return Err(invalid); }
     }
     Ok(list)

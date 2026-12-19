@@ -1,5 +1,10 @@
 #define _WIN32_WINNT 0x0A00
 #define NTDDI_VERSION 0x0A000006
+#ifdef _MSC_VER
+#define NOMINMAX
+#define __CRT_UUID_DECL(...)
+#endif
+#include <atomic>
 #include <algorithm>
 #include <windows.h>
 #include <shellapi.h>
@@ -23,7 +28,26 @@ static UINT orbitDpi(HWND hwnd=nullptr) {
 static HWND window;
 static ICoreWebView2Controller* controller;
 static ICoreWebView2* view;
+static void setViewVisible(bool show){
+    if(!controller || !view)return;
+    if(!show)controller->put_IsVisible(FALSE);
+    ICoreWebView2_19* memory=nullptr;
+    if(SUCCEEDED(view->QueryInterface(IID_ICoreWebView2_19,reinterpret_cast<void**>(&memory)))){
+        memory->put_MemoryUsageTargetLevel(show?COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL:COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+        memory->Release();
+    }
+    if(show)controller->put_IsVisible(TRUE);
+}
 static const wchar_t* dashboard;
+static const wchar_t* webData;
+static bool sleeping=false, toggleAfterWake=false;
+static void releaseView(){
+    auto old=controller;controller=nullptr;
+    auto page=view;view=nullptr;
+    if(old)old->Close();
+    if(page)page->Release();
+    if(old)old->Release();
+}
 
 static void fail() {
     MessageBoxW(window,L"Could not initialize Microsoft Edge WebView2 Runtime.",L"Orbit Limits",MB_ICONERROR);
@@ -65,6 +89,7 @@ static struct Popup : Handler<ICoreWebView2NewWindowRequestedEventHandler> {
 
 __CRT_UUID_DECL(ICoreWebView2NavigationCompletedEventHandler,0xd33a35bf,0x1c49,0x4f98,0x93,0xab,0x00,0x6e,0x05,0x33,0xfe,0x1c)
 static bool loading=true,mini=false,wasMax=false;
+static bool customChrome=true;
 static RECT normalRect{};
 static bool darkMenu=true;
 static int visibility=100;
@@ -157,6 +182,8 @@ static void compactWindow(const wchar_t* msg){
 static void reveal(){
     if(!loading)return;
     loading=false;
+    if(toggleAfterWake && view){toggleAfterWake=false;view->PostWebMessageAsString(L"toggle-mini");}
+    setViewVisible(IsWindowVisible(window)&&!IsIconic(window));
     KillTimer(window,42);KillTimer(window,43);
     if(cover){DestroyWindow(cover);cover=nullptr;}
 }
@@ -165,7 +192,30 @@ static struct Painted : Handler<ICoreWebView2WebMessageReceivedEventHandler>{
     HRESULT STDMETHODCALLTYPE Invoke(ICoreWebView2*,ICoreWebView2WebMessageReceivedEventArgs* args) override {
         LPWSTR msg=nullptr;
         if(SUCCEEDED(args->TryGetWebMessageAsString(&msg)) && msg){
+            if(!lstrcmpW(msg,L"sleep-ok") && !IsWindowVisible(window))
+                PostMessageW(window,WM_APP+86,0,0);
             if(loading && !lstrcmpW(msg,L"orbit-painted"))SetTimer(window,43,32,nullptr);
+            if(!lstrcmpW(msg,L"header-min"))ShowWindow(window,SW_MINIMIZE);
+            if(!lstrcmpW(msg,L"header-close"))PostMessageW(window,WM_CLOSE,0,0);
+            if(!wcsncmp(msg,L"chrome:",7) && (msg[7]=='1')!=customChrome){
+                customChrome=msg[7]=='1';
+                SetWindowPos(window,nullptr,0,0,0,0,SWP_NOZORDER|SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_FRAMECHANGED);
+            }
+            if(!lstrcmpW(msg,L"header-drag")){
+                POINT cursor;GetCursorPos(&cursor);
+                ReleaseCapture();PostMessageW(window,WM_NCLBUTTONDOWN,HTCAPTION,MAKELPARAM(cursor.x,cursor.y));
+            }
+            if(!lstrcmpW(msg,L"header-zoom"))ShowWindow(window,IsZoomed(window)?SW_RESTORE:SW_MAXIMIZE);
+            if(!wcsncmp(msg,L"keys:",5)){
+                UnregisterHotKey(window,150);UnregisterHotKey(window,151);
+                if(msg[5]=='1'){
+                    if(!RegisterHotKey(window,150,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,'O')||
+                       !RegisterHotKey(window,151,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,'M')){
+                        UnregisterHotKey(window,150);UnregisterHotKey(window,151);
+                        view->PostWebMessageAsString(L"keys-busy");
+                    }
+                }
+            }
             if(!lstrcmpW(msg,L"clear-mini-bounds"))mini_bounds(2,nullptr);
             if(!wcsncmp(msg,L"mini:",5))compactWindow(msg);
             CoTaskMemFree(msg);
@@ -212,6 +262,18 @@ static struct Environment : Handler<ICoreWebView2CreateCoreWebView2EnvironmentCo
     }
 } environment;
 
+static void wakeView(){
+    if(!sleeping)return;
+    sleeping=false;loading=true;
+    RECT rect{};GetClientRect(window,&rect);
+    cover=CreateWindowW(L"OrbitSplash",L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,0,0,rect.right,rect.bottom,window,nullptr,GetModuleHandleW(nullptr),nullptr);
+    SetTimer(window,42,240,nullptr);
+    if(FAILED(CreateCoreWebView2EnvironmentWithOptions(nullptr,webData,nullptr,&environment)))fail();
+}
+static void toggleMiniView(){
+    if(loading||!view)toggleAfterWake=!toggleAfterWake;
+    else view->PostWebMessageAsString(L"toggle-mini");
+}
 #include "tray.h"
 static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     if(taskbarCreated && msg==taskbarCreated) {
@@ -219,6 +281,24 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         return 0;
     }
     switch(msg) {
+        case WM_NCCALCSIZE:
+            if(customChrome){
+                // Both forms start with a RECT, including the initial WM_NCCALCSIZE.
+                auto rc=reinterpret_cast<RECT*>(lp);
+                LONG top=rc->top,originalLeft=rc->left;
+                DefWindowProcW(hwnd,msg,wp,lp);
+                // Keep the system resize margin at the same DPI on all four sides.
+                const auto leftInset=rc->left-originalLeft;
+                rc->top=top+(IsZoomed(hwnd)?leftInset:1);
+                return 0;
+            }
+            break;
+        case WM_NCHITTEST:
+            if(customChrome&&!IsZoomed(hwnd)){
+                RECT r;GetWindowRect(hwnd,&r);
+                if((short)HIWORD(lp)<=r.top+1)return HTTOP;
+            }
+            break;
         case WM_MEASUREITEM:
             if(measureTray((MEASUREITEMSTRUCT*)lp))return TRUE;
             break;
@@ -262,12 +342,28 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
                 SetWindowPos(hwnd,nullptr,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE|SWP_NOZORDER);
             }
             break;
+        case WM_APP+86:
+            if(!IsWindowVisible(hwnd)&&!loading&&!mini&&view){
+                KillTimer(hwnd,45);
+                sleeping=true;
+                releaseView();
+            }
+            return 0;
         case WM_TIMER:
+            if(wp==45){
+                if(IsWindowVisible(hwnd)||sleeping)KillTimer(hwnd,45);
+                else if(view&&!loading&&!mini)view->PostWebMessageAsString(L"sleep-check");
+                return 0;
+            }
             if(wp==44){rememberMini();return 0;}
             if(wp==43){reveal();return 0;}
             if(wp==42 && loading)InvalidateRect(cover?cover:hwnd,nullptr,FALSE);
             if(wp==41)refreshTray();
             if(wp==41 && view && IsWindowVisible(hwnd) && !IsIconic(hwnd)) view->PostWebMessageAsString(L"tick");
+            return 0;
+        case WM_HOTKEY:
+            restoreOrbit();
+            if(wp==151)toggleMiniView();
             return 0;
         case WM_APP+85: DestroyWindow(hwnd);return 0;
         case WM_CLOSE:
@@ -291,11 +387,19 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
                 freeTrayStyle();
                 PostMessageW(hwnd,WM_NULL,0,0);
                 if(action==1) restoreOrbit();
-                if(action==3 && view){restoreOrbit();view->PostWebMessageAsString(L"toggle-mini");}
+                if(action==3){restoreOrbit();toggleMiniView();}
                 if(action==2) DestroyWindow(hwnd);
             }
             return 0;
+        case WM_SHOWWINDOW:
+            if(wp){KillTimer(hwnd,45);wakeView();}
+            else SetTimer(hwnd,45,30000,nullptr);
+            if(!loading)setViewVisible(wp&&!IsIconic(hwnd));
+            break;
         case WM_SIZE:
+            if(sleeping && IsWindowVisible(hwnd))wakeView();
+            if(!loading)setViewVisible(wp!=SIZE_MINIMIZED&&IsWindowVisible(hwnd));
+            if(view && wp!=SIZE_MINIMIZED)view->PostWebMessageAsString(wp==SIZE_MAXIMIZED?L"maximized":L"normal");
             if(mini&&!positioning&&wp==SIZE_RESTORED)SetTimer(hwnd,44,400,nullptr);
             resize();return 0;
         case WM_GETMINMAXINFO: {
@@ -316,8 +420,7 @@ static LRESULT CALLBACK events(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             if(controller) controller->NotifyParentWindowPositionChanged();
             return 0;
         case WM_DESTROY: { rememberMini();auto icon=trayData(); Shell_NotifyIconW(NIM_DELETE,&icon); }
-            if(view) view->Release();
-            if(controller) { controller->Close(); controller->Release(); }
+            releaseView();
             PostQuitMessage(0);
             return 0;
     }
@@ -336,7 +439,7 @@ extern "C" void wait_previous(DWORD pid){
     if(p){WaitForSingleObject(p,15000);CloseHandle(p);}
 }
 extern "C" void desktop(const wchar_t* url,const wchar_t* data) {
-    dashboard=url;
+    dashboard=url;webData=data;
     SetEnvironmentVariableW(L"WEBVIEW2_DEFAULT_BACKGROUND_COLOR",L"FF181818");
     auto setDpi=reinterpret_cast<decltype(&SetProcessDpiAwarenessContext)>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"SetProcessDpiAwarenessContext"));
     if(!setDpi || !setDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) SetProcessDPIAware();
@@ -359,7 +462,7 @@ extern "C" void desktop(const wchar_t* url,const wchar_t* data) {
     const int dpi = orbitDpi();
     const int width = std::min<int>(MulDiv(1120,dpi,96),availableWidth*95/100);
     const int height = std::min<int>(MulDiv(790,dpi,96),availableHeight*94/100);
-    window=CreateWindowW(cls.lpszClassName,L"Orbit Limits",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
+    window=CreateWindowW(cls.lpszClassName,L"Orbit Limits",WS_POPUP|WS_THICKFRAME|WS_SYSMENU|WS_MINIMIZEBOX|WS_MAXIMIZEBOX|WS_CLIPCHILDREN,
         area.left+(availableWidth-width)/2,area.top+(availableHeight-height)/2,width,height,nullptr,nullptr,cls.hInstance,nullptr);
     cls.lpszClassName=L"OrbitSplash";
     cls.lpfnWndProc=splashEvents;
@@ -373,6 +476,7 @@ extern "C" void desktop(const wchar_t* url,const wchar_t* data) {
     if(FAILED(DwmSetWindowAttribute(window,20,&dark,sizeof(dark)))) DwmSetWindowAttribute(window,19,&dark,sizeof(dark));
     COLORREF caption = RGB(24,24,24);
     DwmSetWindowAttribute(window,35,&caption,sizeof(caption));
+    if(startHidden)SetTimer(window,45,30000,nullptr);
     if(!startHidden){ShowWindow(window,SW_SHOW);UpdateWindow(window);if(cover)UpdateWindow(cover);}
     if(FAILED(CreateCoreWebView2EnvironmentWithOptions(nullptr,data,nullptr,&environment))) fail();
     MSG msg{};

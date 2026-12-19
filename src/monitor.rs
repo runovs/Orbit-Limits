@@ -1,41 +1,23 @@
-use crate::{snapshot, valid_id, vault, Result};
+use crate::{snapshot, monitor_id, Result};
+use crate::platform::{Platform,Desktop};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration,Instant,SystemTime,UNIX_EPOCH};
 
-unsafe extern "C" {
-    fn tray_config(enabled:bool,en:bool);
-    fn notify_limit(text:*const u16);
-    fn startup(action:i32)->i32;
-}
-
 #[derive(Default)]
 struct Monitor {
     settings:Value, history:Value, live:HashMap<String,Value>,
-    active:Vec<String>, busy:HashSet<String>, due:HashMap<String,Instant>,
-    failures:HashMap<String,u32>, dirty:bool, loaded:bool
+    cursor:usize, paused:HashSet<String>, active:Vec<String>, busy:HashSet<String>, due:HashMap<String,Instant>,
+    profile_due:HashMap<String,Instant>, renew:HashSet<String>, manual:HashMap<String,Instant>, revision:u64,
+    wake:Option<Instant>, failures:HashMap<String,u32>, dirty:bool, loaded:bool
 }
 static STATE:LazyLock<Mutex<Monitor>>=LazyLock::new(Default::default);
 fn now()->u64 {SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()}
-#[cfg(not(test))]
-fn path()->std::path::PathBuf {crate::data_root().join("usage.dpapi")}
-#[cfg(test)]
-fn path()->std::path::PathBuf {std::env::temp_dir().join(format!("orbit-monitor-{}.dpapi",std::process::id()))}
-fn read_history()->Result<Value>{
-    let file=path();
-    if !file.try_exists().map_err(|_|"History unavailable")? {return Ok(json!({}))}
-    let bytes=std::fs::read(file).map_err(|_|"History unavailable")?;
-    let data:Value=serde_json::from_slice(&vault::transform(false,bytes)?).map_err(|_|"History unavailable")?;
-    if !data.is_object(){return Err("History unavailable")}
-    Ok(data)
-}
-fn save(m:&mut Monitor)->Result<()> {
-    if !m.dirty {return Ok(())}
-    let temp=path().with_extension("tmp");
-    let bytes=vault::transform(true,m.history.to_string().into_bytes())?;
-    std::fs::write(&temp,bytes).and_then(|_|std::fs::rename(temp,path())).map_err(|_|"History write failed")?;
-    m.dirty=false;
+#[cfg(all(windows,test))] use crate::platform::path;
+fn read_history()->Result<Value>{Desktop::history()}
+fn save(m:&mut Monitor)->Result<()>{
+    if m.dirty {Desktop::save_history(&m.history)?;m.dirty=false;}
     Ok(())
 }
 // Keep only hourly totals beyond the detailed graph's retention window.
@@ -60,11 +42,7 @@ fn bootstrap_hours(profile:&mut Value){
     profile["hours"]=hours;
 }
 pub fn api(action:&str,body:&[u8])->Result<Value>{
-    if action=="startup"{
-        let mode=match body {b"on"=>1,b"off"=>0,_=>-1};
-        let result=unsafe{startup(mode)};
-        return if result<0{Err("Windows startup unavailable")}else{Ok(json!({"enabled":result==1}))};
-    }
+    if action=="startup"{return Desktop::startup(body)}
     let mut m=STATE.lock().unwrap();
     match action {
         "config"=>{
@@ -72,9 +50,16 @@ pub fn api(action:&str,body:&[u8])->Result<Value>{
             let mut ids=Vec::new();
             for entry in opts["ids"].as_array().ok_or("Missing profiles")? {
                 let id=entry.as_str().ok_or("Invalid ID")?;
-                if id!="current" && !valid_id(id){return Err("Invalid ID")}
+                if !monitor_id(id){return Err("Invalid ID")}
                 if !ids.iter().any(|i|i==id){ids.push(id.to_owned())}
             }
+            let paused:HashSet<_>=opts["paused"].as_array().into_iter().flatten().filter_map(Value::as_str)
+                .filter(|id|crate::ssh_alias(id).is_some()&&ids.iter().any(|p|p==id)).map(str::to_owned).collect();
+            for id in paused.symmetric_difference(&m.paused).cloned().collect::<Vec<_>>(){
+                crate::forget(&id);
+                m.live.remove(&id);m.due.remove(&id);m.profile_due.remove(&id);m.failures.remove(&id);m.renew.remove(&id);
+            }
+            m.paused=paused;
             if !m.loaded {m.history=read_history()?;m.loaded=true}
             // Only keep histories of profiles still present in the protected list.
             if let Some(all)=m.history.as_object_mut(){
@@ -84,16 +69,35 @@ pub fn api(action:&str,body:&[u8])->Result<Value>{
             }
             let removed:Vec<_>=m.active.iter().filter(|id|!ids.contains(id)).cloned().collect();
             for id in removed {
-                m.live.remove(&id);m.due.remove(&id);m.failures.remove(&id);
+                m.profile_due.remove(&id);m.manual.remove(&id);m.renew.remove(&id);m.live.remove(&id);m.due.remove(&id);m.failures.remove(&id);
                 m.history.as_object_mut().unwrap().remove(&id);m.dirty=true;
                 crate::forget(&id);
             }
             if m.settings["interval"]!=opts["interval"]{m.due.clear()}
-            unsafe{tray_config(opts["tray"]==true,opts["en"]==true)};
+
+            Desktop::tray(opts["tray"]==true,opts["en"]==true);
             m.active=ids;m.settings=opts;
             save(&mut m)?;
             Ok(json!({}))
         },
+        "refresh"=>{
+            let id=std::str::from_utf8(body).map_err(|_|"Invalid ID")?;
+            if m.paused.contains(id)||!m.active.iter().any(|k|k==id){return Err("Unknown profile")}
+            if !m.busy.contains(id) && m.manual.get(id).is_none_or(|t|t.elapsed()>=Duration::from_secs(3)){
+                m.manual.insert(id.into(),Instant::now());
+                m.renew.insert(id.into());
+                m.due.remove(id);
+            }else if !m.busy.contains(id) && m.due.contains_key(id){
+                return Ok(json!({"cooldown":true}))
+            }
+            Ok(json!({"before":m.live.get(id).map(|v|&v["revision"])}))
+        },
+        "wake"=>{
+            if m.wake.is_none_or(|t|t.elapsed()>=Duration::from_secs(10)){
+                m.wake=Some(Instant::now());m.due.clear();m.failures.clear();
+            }
+            Ok(json!({}))
+        }
         "states"=>Ok(json!({"states":m.live,"unsaved":m.dirty})),
         "annual"=>{
             let mut result=json!({});
@@ -119,8 +123,17 @@ fn record(m:&mut Monitor,id:&str,mut data:Value,at:u64)->Value{
     let Some(email)=data["identity"]["email"].as_str().map(|v|v.trim().to_lowercase()).filter(|s|!s.is_empty()) else {
         return if data["identity"].is_object(){json!({"error":"Не удалось проверить аккаунт."})}else{data}
     };
-    let other=m.active.iter().any(|k| k!=id && m.history[k]["email"]==email);
-    let mismatch=m.history[id]["email"].as_str().is_some_and(|e|e!=email);
+    let subject=data["identity"].as_object_mut().and_then(|o|o.remove("subject"))
+        .filter(|s|s.as_str().is_some_and(|v|!v.trim().is_empty()));
+    let api_user=data["identity"].as_object_mut().and_then(|o|o.remove("apiUser"))
+        .filter(|s|s.as_str().is_some_and(|v|!v.trim().is_empty()));
+    let other=m.active.iter().any(|k| k!=id && (m.history[k]["email"]==email ||
+        api_user.as_ref().is_some_and(|s|&m.history[k]["apiUser"]==s) ||
+        subject.as_ref().is_some_and(|s|&m.history[k]["subject"]==s)));
+    let api_match=m.history[id].get("apiUser").zip(api_user.as_ref()).map(|(a,b)|a==b);
+    let subject_match=m.history[id].get("subject").zip(subject.as_ref()).map(|(a,b)|a==b);
+    let mismatch=api_match==Some(false)||subject_match==Some(false)||
+        (api_match.is_none()&&subject_match.is_none()&&m.history[id]["email"].as_str().is_some_and(|e|e!=email));
     if other || mismatch {
         let reason=if other{"Этот аккаунт уже подключён. Выбери другой аккаунт."}else{"Аккаунт изменился. Верни исходный вход или добавь новый профиль."};
         return json!({"conflict":true,"duplicate":other,"error":reason,"identity":{"email":m.history[id]["email"]}});
@@ -128,6 +141,14 @@ fn record(m:&mut Monitor,id:&str,mut data:Value,at:u64)->Value{
     if m.history[id].is_null(){
         m.history[id]=json!({"email":email,"points":[]});m.dirty=true;
     }
+    if m.history[id]["email"]!=email{m.history[id]["email"]=json!(email);m.dirty=true}
+    if let Some(key)=api_user{
+        if m.history[id]["apiUser"]!=key{m.history[id]["apiUser"]=key;m.dirty=true}
+    }
+    if let Some(key)=subject{
+        if m.history[id]["subject"]!=key{m.history[id]["subject"]=key;m.dirty=true}
+    }
+    if data.get("windows").is_none(){return data}
     if data["error"].is_string(){return data}
     let opts=&m.settings;
     let threshold=opts["threshold"].as_f64().unwrap_or(20.).clamp(1.,99.);
@@ -156,8 +177,7 @@ fn record(m:&mut Monitor,id:&str,mut data:Value,at:u64)->Value{
         let who=opts["names"][id].as_str().filter(|n|!n.is_empty()&&!n.contains('@'))
             .map(|s|s.chars().take(40).collect::<String>()).unwrap_or_else(||format!("{} {index}",if en{"Profile"}else{"Профиль"}));
         let msg=format!("{who} — {}",alerts.join(" • "));
-        let wide:Vec<_>=msg.encode_utf16().chain([0]).collect();
-        unsafe{notify_limit(wide.as_ptr())}
+        Desktop::notify(msg);
     }
     let changed=!sample.is_null();
     if changed{
@@ -171,17 +191,39 @@ fn record(m:&mut Monitor,id:&str,mut data:Value,at:u64)->Value{
         }
         let points=m.history[id]["points"].as_array_mut().unwrap();
         points.push(sample);
-        points.retain(|p|at.saturating_sub(p[0].as_u64().unwrap_or(0))<=30*86400);
+        // The common case is a recent first entry. Avoid sweeping a whole month on every drop.
+        if points.first().is_some_and(|p|at.saturating_sub(p[0].as_u64().unwrap_or(0))>30*86400){
+            points.retain(|p|at.saturating_sub(p[0].as_u64().unwrap_or(0))<=30*86400);
+        }
         if points.len()>12000 {points.drain(..points.len()-12000);}
         m.dirty=true;
     }
     let points=m.history[id]["points"].as_array().unwrap();
     for (col,key) in [(1,"five"),(2,"week")] {
         if data["windows"][key].is_object(){
-            let estimate=if points.last().and_then(|p|p[0].as_u64())==Some(at) || m.live.get(id).is_none_or(|old|old["forecastBucket"].as_u64()!=Some(at/300)){
-                crate::forecast::estimate(points,col,at)
-            }else{m.live[id]["windows"][key]["eta"].as_u64()};
-            data["windows"][key]["eta"]=json!(estimate);
+            let recalculate=points.last().and_then(|p|p[0].as_u64())==Some(at) || m.live.get(id).is_none_or(|old|old["forecastBucket"].as_u64()!=Some(at/300));
+            let origin=if recalculate{at}else{m.live[id]["windows"][key]["estimateAt"].as_u64().unwrap_or(at)};
+            data["windows"][key]["estimateAt"]=json!(origin);
+            let prediction=if recalculate{
+                crate::forecast::assess(points,col,at)
+            }else{let old=&m.live[id]["windows"][key];old["eta"].as_u64().map(|t|(t,old["quality"].as_u64().unwrap_or(1) as u8))};
+            data["windows"][key]["eta"]=json!(prediction.map(|x|x.0));
+            data["windows"][key]["quality"]=json!(prediction.map(|x|x.1));
+            {
+            let reset=data["windows"][key]["reset"].as_u64().unwrap_or(0);
+            let warned=m.live.get(id).and_then(|v|v["windows"][key]["warned"].as_u64());
+            let mut sent=warned==Some(reset);
+            if opts["predict"]==true && !sent && prediction.is_some_and(|(t,q)|q>=2 && t>at && t<reset && t-at<=opts["lead"].as_u64().unwrap_or(20).clamp(5,60)*60){
+                let mins=(prediction.unwrap().0-at).div_ceil(60);
+                let period=if col==1{if en{"5h"}else{"5 ч"}}else if en{"7d"}else{"7 д"};
+                let index=m.active.iter().position(|k|k==id).unwrap_or(0)+1;
+                let msg=if en{format!("Profile {index} · {period} may run out in {mins} min")}else{format!("Профиль {index} · {period} может закончиться через {mins} мин")};
+                Desktop::notify(msg);
+                sent=true;
+            }
+            if sent{data["windows"][key]["warned"]=json!(reset)}
+            }
+
         }
     }
     data["forecastBucket"]=json!(at/300);
@@ -190,20 +232,53 @@ fn record(m:&mut Monitor,id:&str,mut data:Value,at:u64)->Value{
 }
 pub fn run(){poll(snapshot)}
 fn poll(fetch:fn(&str)->Result<Value>){
+    let mut previous=SystemTime::now();
     loop {
         std::thread::sleep(Duration::from_millis(250));
         let mut m=STATE.lock().unwrap();
-        for id in m.active.clone(){
+        let wall=SystemTime::now();
+        if wall.duration_since(previous).map_or(true,|d|d>Duration::from_secs(5)){
+            m.due.clear();m.profile_due.clear();m.failures.clear();
+        }
+        previous=wall;
+        // Round-robin, with one slot reserved for local work when SSH is slow.
+        let count=m.active.len();
+        let start=m.cursor;
+        for offset in 0..count{
             if m.busy.len()>=4 {break}
-            if id=="current" && m.active.iter().any(|k|k!="current" && !m.live.contains_key(k) && !m.history[k].is_object()){continue}
-            if m.busy.contains(&id)||m.due.get(&id).is_some_and(|d|*d>Instant::now()){continue}
+            let i=(start+offset)%count;
+            let id=&m.active[i];
+            if m.paused.contains(id)||m.busy.contains(id){continue}
+            let tick=Instant::now();
+            let profile_only=m.due.get(id).is_some_and(|d|*d>tick);
+            if profile_only && (m.failures.contains_key(id)||m.profile_due.get(id).is_some_and(|d|*d>tick)){continue}
+            let id=id.clone();
+            if crate::ssh_alias(&id).is_some() && m.busy.iter().filter(|k|crate::ssh_alias(k).is_some()).count()>=3 && m.active.iter().any(|k|crate::ssh_alias(k).is_none()){continue}
+            if id=="current" && m.active.iter().any(|k|k!="current" && crate::ssh_alias(k).is_none() && !m.live.contains_key(k) && !m.history[k].is_object()){continue}
+            let deadline=m.profile_due.entry(id.clone()).or_insert(tick);
+            if *deadline<=tick{
+                while *deadline<=tick{*deadline+=Duration::from_secs(15)}
+            }else if profile_only{continue}
+            let renew=m.renew.remove(&id);
+            m.cursor=(i+1)%count;
             m.busy.insert(id.clone());
             std::thread::spawn(move||{
-                let result=fetch(&id).unwrap_or_else(|e|json!({"error":e}));
+                let result=(if profile_only||renew{crate::query(&id,profile_only,renew)}else{fetch(&id)}).unwrap_or_else(|e|json!({"error":e}));
                 let mut m=STATE.lock().unwrap();
                 m.busy.remove(&id);
-                if !m.active.contains(&id){return}
-                let state=record(&mut m,&id,result,now());
+                if m.paused.contains(&id)||!m.active.contains(&id){crate::forget(&id);return}
+                let mut state=record(&mut m,&id,result,now());
+                if profile_only && state["conflict"]!=true{
+                    if state["identity"].is_object(){
+                        if let Some(cached)=m.live.get_mut(&id){
+                            cached["identity"]=state["identity"].take();
+                        }
+                        let _=save(&mut m);
+                    }
+                    return
+                }
+                m.revision+=1;
+                state["revision"]=json!(m.revision);
                 if state["conflict"]==true {crate::forget(&id);}
                 let mut secs=m.settings["interval"].as_u64().unwrap_or(10).clamp(1,60);
                 if state["pending"]==true {secs=2}
@@ -220,7 +295,7 @@ fn poll(fetch:fn(&str)->Result<Value>){
     }
 }
 
-#[cfg(test)]
+#[cfg(all(windows,test))]
 mod tests {
     use super::*;
     fn sample(email:&str,remaining:u32)->Value{
@@ -262,11 +337,26 @@ mod tests {
         assert_eq!(record(&mut m,"current",sample("a@example.com",60),6)["windows"]["five"]["remaining"],60);
     }
     #[test]
+    fn refresh_unknown_rejected(){
+        assert!(api("refresh",b"not-registered").is_err());
+    }
+    #[test]
     fn annual_backfill(){
         let mut p=json!({"points":[[1000,90,90,3000,90000],[2000,80,87,3000,90000],[3001,70,85,20000,90000],[8000,50,80,20000,90000]]});
         bootstrap_hours(&mut p);bootstrap_hours(&mut p);
         assert_eq!(p["hours"]["0"],json!([10.0,5.0]));
         assert!(p["hours"]["2"].is_null());
+    }
+    #[test]
+    fn profile_change_requires_same_subject(){
+        let mut m=Monitor::default();
+        m.history=json!({});
+        let item=|email:&str,key:&str|json!({"identity":{"email":email,"subject":key}});
+        record(&mut m,"current",item("one@example.org","a"),1);
+        assert!(record(&mut m,"current",item("two@example.org","a"),2)["conflict"].is_null());
+        assert_eq!(m.history["current"]["email"],"two@example.org");
+        assert_eq!(record(&mut m,"current",item("two@example.org","b"),3)["conflict"],true);
+        assert_eq!(record(&mut m,"current",sample("three@example.org",5),4)["conflict"],true);
     }
     #[test]
     fn record_changes_and_heartbeat(){
@@ -302,10 +392,29 @@ pub unsafe extern "C" fn orbit_tray_rows(out:*mut u16, cap:usize)->i32{
             if state["error"].is_string() || w["reset"].as_u64().is_some_and(|t|t>0&&t<=now()){return "—".to_string()}
             w["remaining"].as_f64().map(|v|format!("{}%",v.floor())).unwrap_or_else(||"—".into())
         };
-        text.push_str(&format!("{}   {} {}   {} {}\n",name,if en{"5h"}else{"5ч"},pct("five"),if en{"7d"}else{"7д"},pct("week")));
+        #[cfg(windows)]
+        text.push_str(&format!("{}\t{}\t{}\n",name,pct("five"),pct("week")));
+        #[cfg(unix)]
+        {
+            let threshold=m.settings["threshold"].as_i64().unwrap_or(20).clamp(1,99);
+            let gauge=|key:&str|{
+                let raw=pct(key);
+                let Some(v)=raw.trim_end_matches('%').parse::<i64>().ok() else{return raw};
+                let bar=["▁","▂","▃","▄","▅","▆","▇","█"][(v.clamp(0,100)*7/100) as usize];
+                let icon=if v<threshold{"⚠"}else{bar};
+                format!("{icon} {raw}")
+            };
+            text.push_str(&format!("{}   {} {}   {} {}\n",name,if en{"5h"}else{"5 ч"},gauge("five"),if en{"7d"}else{"7 д"},gauge("week")));
+        }
     }
     let mut n=0;
     for c in text.encode_utf16().take(cap.saturating_sub(1)){unsafe{out.add(n).write(c)};n+=1;}
     unsafe{out.add(n).write(0)};
     n as i32
+}
+
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub extern "C" fn orbit_tray_threshold()->i32{
+    STATE.try_lock().ok().and_then(|m|m.settings["threshold"].as_i64()).unwrap_or(20).clamp(1,99) as i32
 }

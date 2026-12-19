@@ -27,7 +27,7 @@ $llvm=Split-Path (Split-Path (Get-Command "$prefix-clang.exe").Source)
 $env:LIBRARY_PATH="$PWD/work/x86_64"
 $env:RUSTFLAGS="-C linker=$prefix-clang.exe -C linker-flavor=gcc -C link-self-contained=no "
 if($Arch -eq "x64"){$env:RUSTFLAGS+="-Lnative=work/x86_64"}
-cargo rustc --release --locked --target $target -- -C "link-arg=$PWD/work/window-$Arch.o" -C "link-arg=$PWD/work/icon-$Arch.o" -C "link-arg=$PWD/work/build/native/$Arch/WebView2Loader.dll.lib" -l ole32 -l user32 -l gdi32 -l shell32 -l uuid -l crypt32 -l dwmapi
+cargo rustc --bin orbit-limits --release --locked --target $target -- -C "link-arg=$PWD/work/window-$Arch.o" -C "link-arg=$PWD/work/icon-$Arch.o" -C "link-arg=$PWD/work/build/native/$Arch/WebView2Loader.dll.lib" -l ole32 -l user32 -l gdi32 -l shell32 -l uuid -l crypt32 -l dwmapi
 if ($LASTEXITCODE) {throw 'Rust build failed'}
 $targetDir=if($env:CARGO_TARGET_DIR){$env:CARGO_TARGET_DIR}else{'target'}
 Copy-Item "work/build/native/$Arch/WebView2Loader.dll",work/LICENSE.txt,work/NOTICE.txt,ICONS-LICENSE.txt,Manrope-LICENSE.txt,"$targetDir/$target/release/orbit-limits.exe" $out

@@ -1,4 +1,7 @@
 #include <atomic>
+#include <string>
+extern "C" int orbit_tray_threshold();
+static int trayThreshold=20;
 
 static std::atomic<bool> trayMode{false},english{false};
 static UINT taskbarCreated;
@@ -20,7 +23,16 @@ static void refreshTray(){
         if(!end)break;
         if(n+(end-p)>122){lstrcatW(next,L"\n…");break;}
         next[n++]=L'\n';
-        while(p<end)next[n++]=*p++;
+        int col=0;
+        while(p<end && n<122){
+            if(*p==L'\t'){
+                if(n>117)break;
+                auto label=col++?(english?L"  7d ":L"  7д "):(english?L"  5h ":L"  5ч ");
+                for(int j=0;j<5;j++)next[n++]=label[j];
+                ++p;
+            }else next[n++]=*p++;
+        }
+        if(p<end){next[n]=0;lstrcatW(next,L"…");break;}
         next[n]=0;p++;
     }
     if(lstrcmpW(next,tip)==0)return;
@@ -48,6 +60,10 @@ static void trayItem(HMENU menu,UINT id,const wchar_t* label){
 static bool measureTray(MEASUREITEMSTRUCT* m){
     if(!m||m->CtlType!=ODT_MENU)return false;
     auto text=(const wchar_t*)m->itemData;
+    if(text&&wcschr(text,L'\t')){
+        m->itemHeight=menuPx(m->itemID==4?28:40);
+        m->itemWidth=menuPx(292);return true;
+    }
     m->itemHeight=menuPx(text?34:9);
     m->itemWidth=menuPx(166);
     if(text){
@@ -77,7 +93,36 @@ static bool drawTray(DRAWITEMSTRUCT* d){
         SetBkMode(dc,TRANSPARENT);SelectObject(dc,menuFont);
         SetTextColor(dc,menuDark?RGB(241,241,243):RGB(31,33,36));
         r.left+=menuPx(15);
-        DrawTextW(dc,text,-1,&r,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+        auto first=wcschr(text,L'\t');
+        auto last=first?wcschr(first+1,L'\t'):nullptr;
+        UINT flags=DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX;
+        if(!last)DrawTextW(dc,text,-1,&r,flags);
+        else{
+            bool header=d->itemID==4;
+            COLORREF muted=menuDark?RGB(169,175,185):RGB(89,96,108);
+            if(header)SetTextColor(dc,muted);
+            RECT title=r; title.right-=menuPx(148);
+            DrawTextW(dc,text,int(first-text),&title,flags|DT_END_ELLIPSIS);
+            for(int i=0;i<2;++i){
+                auto val=i?last+1:first+1;
+                RECT cell=r;cell.right-=menuPx(16+(1-i)*68);cell.left=cell.right-menuPx(56);
+                if(!header){
+                    bool known=*val>=L'0'&&*val<=L'9';
+                    int pct=known?_wtoi(val):0;
+                    COLORREF color=!known?muted:pct<trayThreshold?
+                        (menuDark?RGB(255,111,118):RGB(192,38,53)):
+                        (menuDark?RGB(115,188,255):RGB(22,99,182));
+                    SetTextColor(dc,color);
+                    cell.bottom-=menuPx(8);
+                    int y=cell.bottom;
+                    SetDCBrushColor(dc,menuDark?RGB(71,73,78):RGB(215,218,224));
+                    Rectangle(dc,cell.left,y,cell.right,y+menuPx(3));
+                    SetDCBrushColor(dc,color);
+                    if(pct>0)Rectangle(dc,cell.left,y,cell.left+MulDiv(menuPx(56),pct,100),y+menuPx(3));
+                }
+                DrawTextW(dc,val,i?-1:int(last-val),&cell,flags|DT_CENTER);
+            }
+        }
     }
     RestoreDC(dc,saved);return true;
 }
@@ -85,6 +130,8 @@ static void appendRows(HMENU menu){
     refreshTray();
     if(!*trayRows)return;
     trayItem(menu,0,nullptr);
+    trayThreshold=orbit_tray_threshold();
+    AppendMenuW(menu,MF_OWNERDRAW|MF_DISABLED,4,english?L"Account\t5 h\t7 d":L"Аккаунт\t5 ч\t7 д");
     static wchar_t snapshot[8192];
     lstrcpynW(snapshot,trayRows,8192);
     auto p=snapshot;
