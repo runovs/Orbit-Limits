@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="32" viewBox="0 0 100 32">
+  <title>TAR.GZ</title>
+  <defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#087e76"/><stop offset="1" stop-color="#065e59"/></linearGradient></defs>
+  <rect width="100" height="32" rx="8" fill="url(#g)"/>
+  <path d="M17 8v11m-5-5 5 5 5-5M10 20v3h14v-3" stroke="white" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="61.5" y="20.5" font-family="Arial, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" fill="white">TAR.GZ</text>
+</svg>
