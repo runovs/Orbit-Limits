@@ -477,7 +477,10 @@ body:has(#settings[open])  .winter-snow::before,body:has(#settings[open]) .winte
 .compact .limit-foot time{color:var(--muted)}
 
 .compact.winter main{padding-bottom:clamp(7px,4vh,15px)}
-.compact.winter .winter-snow{opacity:.42}
+.compact.winter .winter-snow{opacity:.52;z-index:4;top:46px;pointer-events:none}
+.compact.winter .row :is(.identity,.limit-head,.limit-foot,.forecast,.track,.avatar){position:relative;z-index:5}
+#stats.prepared:not([open]){display:block;position:fixed;visibility:hidden;pointer-events:none}
+dialog[open]::backdrop,#settings[open]::backdrop{backdrop-filter:none;background:rgb(0 0 0 / 46%)}
 .compact.winter .winter-snow::before,.compact.winter .winter-snow::after{inset:-170px -20px 0;animation-name:smallFall}
 .compact.winter .winter-snow::before{background-size:258px 142px;--fall:142px}
 .compact.winter .winter-snow::after{background-size:130px 130px;--fall:130px}
@@ -745,3 +748,5 @@ body.compact #ambientLayer{zoom:.6}
 .pausedSSH .limit{opacity:.55}
 
 body.background15,body.background15::after,body.background15 *:not(dialog),body.background15 *::before,body.background15 *::after{animation-play-state:paused!important}
+
+body:not(.compact) .miniForecast,.compact .fullForecast{display:none!important}

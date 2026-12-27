@@ -71,14 +71,22 @@ pub fn usage()->Value{
     let mut files=Vec::new();
     for dir in ["sessions","archived_sessions"]{discover(&home.join(dir),0,&mut files)}
     files.sort();
+    // Prefer the most complete copy during a move between sessions and archives.
+    files.sort_by_cached_key(|p|std::cmp::Reverse(p.metadata().map(|m|m.len()).unwrap_or(0)));
     let mut known=std::collections::HashSet::new();
     let mut hours=BTreeMap::new();
     let mut recent=Vec::new();
     let cutoff=now_ms()-90_000_000;
     for path in files{
         if !known.insert(path.file_name().unwrap().to_owned()){continue}
-        let log=index.logs.entry(path.clone()).or_default();
+        let key=home.join(path.file_name().unwrap());
+        let log=index.logs.entry(key).or_default();
         log.scan(&path);
+    }
+    // A transient read_dir failure must not erase already observed usage.
+    let first_hour=jiff::Timestamp::from_millisecond(now_ms()-401*86400000).unwrap().to_string()[..13].to_owned();
+    index.logs.retain(|p,l|p.parent()==Some(home.as_path()) && (known.contains(p.file_name().unwrap()) || l.hourly.keys().next_back().is_some_and(|h|h>=&first_hour)));
+    for log in index.logs.values_mut(){
         log.recent.retain(|(ms,_)|*ms>=cutoff);
         recent.extend_from_slice(&log.recent);
         for (k,v) in &log.hourly{*hours.entry(k.clone()).or_insert(0u64)+=v}

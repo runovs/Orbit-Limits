@@ -350,6 +350,7 @@ const dateFormat = () => new Intl.DateTimeFormat(lang, {
 
 let timestamp = dateFormat();
 function resetLabel(reset){
+  if(reset*1000<=Date.now())return lang==='en'?'Awaiting Codex':'Ждём Codex';
   return document.body.classList.contains('compact') ? '↻ '+countdown(reset) : timestamp.format(reset*1000)+' · '+countdown(reset);
 }
 function countdown(seconds) {
@@ -381,7 +382,8 @@ function animateNumber(el,key,to,format,duration=650) {
 function limit(id,label,data,weekly=false) {
   const section = node('section', 'limit');
   section.style.setProperty('--tone', weekly ? '#79c9ba' : '#dedede');
-  const percent = data?.remaining;
+  const stale=data?.reset>0 && data.reset*1000<=Date.now();
+  const percent = stale ? null : data?.remaining;
   section.classList.toggle('lowLimit',typeof percent==='number' && percent<$('threshold').valueAsNumber);
   const known = typeof percent === 'number';
   const head = node('div', 'limit-head');
@@ -399,11 +401,12 @@ function limit(id,label,data,weekly=false) {
     bar.animate([{width:previous+'%'},{width:percent+'%'}],{duration:650,easing:'cubic-bezier(.33,1,.68,1)'});
   }
   const foot = node('div', 'limit-foot');
-  foot.append(node('span', '', known ? '' : t('Нет данных')));
+  foot.append(node('span', '', known || stale ? '' : t('Нет данных')));
   const reset = data?.reset;
   if (reset && Number.isFinite(new Date(reset * 1000).getTime())) {
     const time = node('time', '', resetLabel(reset));
-    time.title = t('Сброс ') + timestamp.format(reset * 1000);
+    time.title = stale ? (lang==='en'?'Codex has not supplied a new reset time yet':'Codex пока не сообщил новое время сброса') : t('Сброс ') + timestamp.format(reset * 1000);
+    if(stale)time.dataset.expired='1';
     time.dateTime = new Date(reset * 1000).toISOString();
     time.dataset.reset = reset;
     foot.append(time);
@@ -419,18 +422,22 @@ function limit(id,label,data,weekly=false) {
       (en?'Likely lasts until reset':'Хватит до сброса'):
       (en?'Runs out ≈ ':'До нуля ≈ ')+timestamp.format(eta*1000);
     const small=valid&&eta<reset?'≈ '+countdown(eta):valid?'':(en?'Learning':'Копим данные');
-    const hint=node('span','forecast',compact?small:label);
-    if(valid&&eta<reset)hint.dataset.eta=eta;
+    const hint=node('span','forecast',label);
+    const shortHint=node('span','forecast miniForecast',small);
+    if(valid&&eta<reset)shortHint.dataset.eta=eta;
+    shortHint.classList.toggle('risk',valid&&eta<reset);
     hint.classList.toggle('risk',valid&&eta<reset);
     const quality=(en?['','Low','Medium','High']:['','Низкая','Средняя','Высокая'])[data.quality];
-    if(!compact&&valid&&quality){
+    if(valid&&quality){
       hint.append(node('span','confidence',' · '+'▮'.repeat(data.quality)));
       hint.setAttribute('aria-label',label+' · '+quality);
     }
     hint.title=(quality?(en?'Confidence: ':'Уверенность: ')+quality+' · ':'')+label+' · '+(en?'Estimate based on this profile’s recent pace and history. Long gaps and resets are excluded.':'Оценка по текущему темпу и истории профиля. Долгие перерывы и сбросы исключены.');
     const span=eta-(data?.estimateAt||state?.checked/1000);
     if(valid&&span>0)hint.title+=(en?' Estimated pace: ':' Оценка темпа: ')+(3600*percent/span).toLocaleString(en?'en':'ru',{maximumSignificantDigits:2})+(en?' pp/hour':' п.п./ч');
-    if(!compact||small)section.append(hint);
+    hint.classList.add('fullForecast');
+    section.append(hint);
+    if(small){shortHint.title=hint.title;section.append(shortHint)}
     section.title=label+' · '+t('Сброс ')+timestamp.format(reset*1000);
   }
   return section;
@@ -654,7 +661,10 @@ function render() {
       if(ws.some(w=>!w?.eta))return -1;
       return Math.max(0,Math.min(...ws.map(w=>w.eta<w.reset?w.eta:Infinity))-Date.now()/1000);
     }
-    const value = key => data?.windows?.[key]?.remaining ?? -1;
+    const value = key => {
+      const w=data?.windows?.[key];
+      return w?.reset>0&&w.reset*1000<=Date.now() ? -1 : w?.remaining??-1;
+    };
     return sort === 'both' ? balance15(value('five'), value('week')) : value(sort);
   }
   if(sort!=='manual')items.sort((a,b) => Number(!!b.pinned)-Number(!!a.pinned) || score(b)-score(a));
@@ -734,7 +744,7 @@ async function refreshAll(){
       if(state.error)state.error=t(state.error);
       const old=snapshots.get(id);
       if(state.error&&!state.conflict&&old?.windows&&(!state.identity||old.identity?.email===state.identity.email)){
-        state.windows=old.windows;state.identity??=old.identity;
+        state.identity??=old.identity;
       }
       if(JSON.stringify({...old,checked:0,revision:0})!==JSON.stringify({...state,checked:0,revision:0}))changed=true;
       snapshots.set(id,state);
@@ -1121,8 +1131,11 @@ function toggleMini(){
   $('miniToggle').querySelector('path').setAttribute('d',compact?'M9 4H5a1 1 0 0 0-1 1v4m11-5h4a1 1 0 0 1 1 1v4M4 15v4a1 1 0 0 0 1 1h4m6 0h4a1 1 0 0 0 1-1v-4':'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6');
   document.body.classList.toggle('compact',compact);
   $('miniTools').hidden=!compact;
-  render();
   syncWindow();
+  // Preserve avatars, animated counters and menu handlers when resizing.
+  document.querySelectorAll('time[data-reset]').forEach(time=>{
+    time.textContent=resetLabel(+time.dataset.reset);
+  });
 }
 $('miniToggle').onclick=toggleMini;
 function saveMini(){
@@ -1304,6 +1317,10 @@ setInterval(() => {
   if(compact)document.querySelectorAll('[data-eta]').forEach(h=>{
     h.textContent=+h.dataset.eta>Date.now()/1000?'≈ '+countdown(+h.dataset.eta):'—';
   });
+  if(document.querySelector('time[data-reset]:not([data-expired])') &&
+     Array.from(document.querySelectorAll('time[data-reset]:not([data-expired])')).some(t=>+t.dataset.reset*1000<=Date.now())){
+    render();refreshAll();
+  }
   document.querySelectorAll('time[data-reset]').forEach(time => {
     const reset = Number(time.dataset.reset);
     time.textContent = resetLabel(reset);
@@ -1460,6 +1477,7 @@ function tokenChart(){
     (en?'Days run from local midnight. Today is incomplete.':'Дни считаются с полуночи по местному времени. Сегодняшний день ещё не закончился.'));
   const total=bins.reduce((a,b)=>a+b,0),peak=Math.max(...bins),active=bins.filter(Boolean).length;
   const labels=[hourly?(en?'Last 24 hours':'За последние 24 ч'):(en?'Total tokens':'Всего токенов'),periodDays===1?(en?'Peak hour':'Пик за час'):(en?'Peak calendar day':'Пик за календарный день'),periodDays===1?(en?'Active hours':'Активных часов'):(en?'Active days':'Активных дней')];
+  if(!hourly&&peak)labels[1]=(en?'Peak · ':'Пик · ')+dates[bins.lastIndexOf(peak)].toLocaleDateString(locale,{day:'numeric',month:'short',year:'numeric'});
   [total,peak,active].forEach((value,i)=>{
     const box=node('div','metric');box.title=value.toLocaleString(locale);
     box.append(node('span','',labels[i]),node('strong','',total?short.format(value):'—'));$('metrics').append(box);
@@ -1590,7 +1608,7 @@ async function loadStats(){
     try{const r=await api('usage','local');
       if(periodDays===365&&asOf&&asOf===r.asOf&&hours)return;
       hours=r.hours||{};recentEvents=r.recent??null;asOf=r.asOf||Date.now()}
-    catch{hours={};recentEvents=null}
+    catch{$('tokenHint').textContent=lang==='en'?'Could not refresh session logs':'Не удалось обновить журналы';return}
     finally{scanning=false}
     if($('stats').open)drawStats();return;
   }
@@ -1612,7 +1630,8 @@ $('statsOpen').onclick=()=>{
     select.add(new Option(!label||($('stream').checked&&(label.includes('@')||label===identity?.email?.split('@')[0]))?t('Аккаунт Codex')+' '+(i+1):label,p.id));
   });
   if(profiles.some(p=>p.id===last))select.value=last;
-  $('stats').showModal();drawStats();loadStats();
+  $('stats').showModal();
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{if($('stats').open){drawStats();loadStats()}}));
 };
 $('statsClose').onclick=()=>$('stats').close();
 $('statsAccount').onchange=drawStats;
@@ -1632,8 +1651,12 @@ requestAnimationFrame(()=>requestAnimationFrame(()=>{
   (window.requestIdleCallback||window.setTimeout)(()=>{
     const panel=$('settings');
     if(!panel.open){
-      panel.classList.add('prepared');
-      void panel.offsetHeight;
+      for(const dialog of [panel,$('stats')]){
+        if(dialog.open)continue;
+        dialog.classList.add('prepared');
+        void dialog.offsetHeight;
+      }
+      document.fonts?.load('700 22px Manrope');
       efsStatus();
     }
   },{timeout:800});
@@ -1992,7 +2015,7 @@ function activityCalendar(box,source,tokens,mode){
   const fmt=n=>n==null?tr15('Нет данных','No data'):n.toLocaleString(locale,{maximumFractionDigits:2})+unit;
   {
     const metrics=$('metrics');metrics.replaceChildren();
-    for(const [caption,n] of [[tr15('За 365 дней','Last 365 days'),sum],[tr15('Пик за календарный день','Peak calendar day'),peak],[tr15('Активных дней','Active days'),active]]){
+    for(const [caption,n] of [[tr15('За 365 дней','Last 365 days'),sum],[peak?tr15('Пик · ','Peak · ')+days.findLast(d=>d.n===peak).date.toLocaleDateString(locale,{day:'numeric',month:'short',year:'numeric'}):tr15('Пик за день','Peak day'),peak],[tr15('Активных дней','Active days'),active]]){
       const metric=node('div','metric');
       metric.append(node('span','',caption),node('strong','',map.size?n.toLocaleString(locale,{notation:"compact",maximumFractionDigits:1})+(tokens||caption.includes(tr15('Активных','Active'))?'':unit):'—'));
       metric.title=n.toLocaleString(locale);metrics.append(metric);

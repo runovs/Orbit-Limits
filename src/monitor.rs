@@ -150,6 +150,14 @@ fn record(m:&mut Monitor,id:&str,mut data:Value,at:u64)->Value{
     }
     if data.get("windows").is_none(){return data}
     if data["error"].is_string(){return data}
+    for key in ["five","week"] {
+        let w=&mut data["windows"][key];
+        if expired(w,at){
+            // A full balance is authoritative even when no new window has begun.
+            if w["remaining"].as_f64()==Some(100.){w["reset"]=Value::Null;}
+            else{w["remaining"]=Value::Null;}
+        }
+    }
     let opts=&m.settings;
     let threshold=opts["threshold"].as_f64().unwrap_or(20.).clamp(1.,99.);
     let en=opts["en"]==true;
@@ -231,8 +239,26 @@ fn record(m:&mut Monitor,id:&str,mut data:Value,at:u64)->Value{
     data
 }
 pub fn run(){poll(snapshot)}
+// A passed timestamp is not evidence that the server restored a quota.
+fn expired(w:&Value,at:u64)->bool{
+    w["reset"].as_u64().is_some_and(|r|r>0 && r<=at)
+}
+fn next_delay(w:&Value,at:u64,normal:u64)->u64{
+    ["five","week"].iter().filter_map(|&k|w[k]["reset"].as_u64())
+        .filter(|&r|r>at).map(|r|r-at+1).fold(normal,u64::min)
+}
+#[cfg(test)]
+#[test]
+fn reset_boundary(){
+    let w=json!({"five":{"reset":101},"week":{"reset":150}});
+    assert_eq!(next_delay(&w,100,60),2);
+    assert!(expired(&w["five"],101));
+    assert!(!expired(&w["week"],101));
+    assert_eq!(next_delay(&w,101,60),50);
+}
 fn poll(fetch:fn(&str)->Result<Value>){
     let mut previous=SystemTime::now();
+    let mut restarted=HashMap::<String,Instant>::new();
     loop {
         std::thread::sleep(Duration::from_millis(250));
         let mut m=STATE.lock().unwrap();
@@ -254,15 +280,21 @@ fn poll(fetch:fn(&str)->Result<Value>){
             if profile_only && (m.failures.contains_key(id)||m.profile_due.get(id).is_some_and(|d|*d>tick)){continue}
             let id=id.clone();
             if crate::ssh_alias(&id).is_some() && m.busy.iter().filter(|k|crate::ssh_alias(k).is_some()).count()>=3 && m.active.iter().any(|k|crate::ssh_alias(k).is_none()){continue}
-            if id=="current" && m.active.iter().any(|k|k!="current" && crate::ssh_alias(k).is_none() && !m.live.contains_key(k) && !m.history[k].is_object()){continue}
+            if id=="current" && m.active.iter().any(|k|k!="current" && !m.paused.contains(k) && crate::ssh_alias(k).is_none() && !m.live.contains_key(k) && !m.history[k].is_object()){continue}
             let deadline=m.profile_due.entry(id.clone()).or_insert(tick);
             if *deadline<=tick{
                 while *deadline<=tick{*deadline+=Duration::from_secs(15)}
             }else if profile_only{continue}
             let renew=m.renew.remove(&id);
+            // Give an idle app-server a fresh connection after a missed reset.
+            // Limit restarts even if the provider keeps returning an old timestamp.
+            let restart=!profile_only && restarted.get(&id).is_none_or(|t|t.elapsed().as_secs()>=900)
+                && m.live.get(&id).is_some_and(|state|["five","week"].iter().any(|&k|expired(&state["windows"][k],now())));
+            if restart{restarted.insert(id.clone(),tick);}
             m.cursor=(i+1)%count;
             m.busy.insert(id.clone());
             std::thread::spawn(move||{
+                if restart{crate::forget(&id);}
                 let result=(if profile_only||renew{crate::query(&id,profile_only,renew)}else{fetch(&id)}).unwrap_or_else(|e|json!({"error":e}));
                 let mut m=STATE.lock().unwrap();
                 m.busy.remove(&id);
@@ -286,7 +318,10 @@ fn poll(fetch:fn(&str)->Result<Value>){
                     let fail=m.failures.entry(id.clone()).or_default();
                     *fail=(*fail+1).min(5);
                     secs=secs.max((5<<*fail).min(120));
-                }else{m.failures.remove(&id);}
+                }else{
+                    m.failures.remove(&id);
+                    secs=next_delay(&state["windows"],now(),secs);
+                }
                 m.due.insert(id.clone(),Instant::now()+Duration::from_secs(secs));
                 m.live.insert(id,state);
                 let _=save(&mut m);
@@ -302,11 +337,27 @@ mod tests {
         json!({"identity":{"email":email},"windows":{"five":{"remaining":remaining,"reset":20000}}})
     }
     #[test]
+    fn expired_then_early_reset(){
+        let mut m=Monitor{history:json!({}),..Default::default()};
+        let email="idle@example.org";
+        let stale=record(&mut m,"current",sample(email,5),20001);
+        assert!(stale["windows"]["five"]["remaining"].is_null());
+        let fresh=record(&mut m,"current",sample(email,100),20002);
+        assert_eq!(fresh["windows"]["five"]["remaining"],100);
+        assert!(fresh["windows"]["five"]["reset"].is_null());
+        let mut next=sample(email,98);
+        next["windows"]["five"]["reset"]=json!(38004);
+        let resumed=record(&mut m,"current",next,20004);
+        assert_eq!(resumed["windows"]["five"]["remaining"],98);
+    }
+    #[test]
     fn background_poll_without_browser(){
         use std::sync::atomic::{AtomicU32,Ordering};
         static COUNT:AtomicU32=AtomicU32::new(0);
         fn fake(_: &str)->Result<Value>{
-            Ok(sample("isolated@example.org",90-COUNT.fetch_add(1,Ordering::SeqCst)))
+            let mut live=sample("isolated@example.org",90-COUNT.fetch_add(1,Ordering::SeqCst));
+            live["windows"]["five"]["reset"]=json!(now()+3600);
+            Ok(live)
         }
         api("config",br#"{"ids":["current"],"interval":1}"#).unwrap();
         std::thread::spawn(||poll(fake));
