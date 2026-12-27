@@ -1870,7 +1870,7 @@ function panel15(id,title){
         ['После сброса Orbit запрашивает лимиты повторно. Если время уже прошло, а новых данных нет, появится «Ждём Codex».','Orbit checks quotas again after a reset. If the previous window has expired and no fresh reading is available, you’ll see “Awaiting Codex”.'],
         ['У дневного пика теперь есть дата. При временной недоступности журналов Orbit сохраняет уже подсчитанные значения до закрытия приложения.','Daily peaks now include the date. If logs become temporarily unavailable, Orbit retains previous readings until the app exits.']]],
       ['Интерфейс','Interface',[
-        ['В мини-режиме снег виден поверх строк. При смене режима карточки аккаунтов остаются на месте.','Snow is visible across mini mode rows. Switching modes now reuses account cards.'],
+        ['В мини-режиме снег виден поверх строк. Убрана лишняя прокрутка в небольших окнах. При смене режима карточки аккаунтов остаются на месте.','Snow is visible across mini mode rows. Removed unnecessary scrolling in small windows. Switching modes now reuses account cards.'],
         ['Оптимизировано первое открытие статистики и настроек. Фон диалогов затемняется без размытия.','Optimized initial opening of statistics and settings. Dialogs dim the background without blurring it.']]]
     ];
     for(const [ru,en,items] of groups){

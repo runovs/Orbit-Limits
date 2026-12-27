@@ -1,7 +1,7 @@
 ## Что изменилось с 1.5.0
 
 - **Лимиты.** Orbit планирует дополнительный запрос сразу после времени сброса. Если Codex по-прежнему возвращает прошедшую дату, Orbit перезапускает подключение к этому профилю не чаще раза в 15 минут. Вместо просроченного остатка появится «Ждём Codex». Если Codex подтвердил 100%, Orbit покажет полный лимит без старой даты. При ошибке запроса старые проценты больше не выдаются за свежие.
-- **Снег в мини-режиме.** Снежинки видны поверх строк аккаунтов. Цифры, шкалы и кнопки остаются читаемыми и доступными для нажатия.
+- **Снег в мини-режиме.** Снежинки видны поверх строк аккаунтов. Убран отступ пустого сообщения, в низком окне уменьшены отступы строк. Полоса прокрутки стала тоньше. Цифры, шкалы и кнопки остаются читаемыми и доступными для нажатия.
 - **Статистика.** Дневной пик теперь подписан датой. При переносе журнала в архив Orbit учитывает одну копию и выбирает наиболее полную. Если журнал временно недоступен, приложение сохраняет уже прочитанные значения в памяти до выхода. Пик может уменьшиться, когда день с рекордом выходит из выбранного периода.
 - **Первое открытие меню.** Orbit заранее готовит настройки, статистику и шрифт. Сначала появляется окно статистики, затем строятся графики. Диалоги затемняют фон без размытия. При переключении мини-режима приложение повторно использует карточки аккаунтов.
 
@@ -68,7 +68,7 @@ tar -xzf Orbit-Limits-1.5.1-Linux-x64.tar.gz -C "$HOME/.local/opt/orbit-limits"
 ## Changes since 1.5.0
 
 - **Quotas.** Orbit schedules an extra check just after a reset. If Codex still reports an expired window, Orbit restarts that profile’s connection at most once every 15 minutes. Expired readings show “Awaiting Codex”. A confirmed 100% balance is shown without the old date. Failed requests no longer present cached percentages as current.
-- **Mini mode snow.** Snow is visible across account rows while labels, bars and controls remain readable and interactive.
+- **Mini mode snow.** The empty status message no longer takes up space. Short windows use tighter rows and a slimmer scrollbar. Snow is visible across account rows while labels, bars and controls remain readable and interactive.
 - **Statistics.** Daily peaks include the date. When a session moves to the archive, Orbit counts the most complete copy once. Previously read totals stay in memory if a log temporarily disappears, until the app exits. The peak can still decrease when the record day leaves the selected period.
 - **First opening.** Orbit prepares settings, statistics and the font in advance. The statistics dialog opens before charts render. Dialogs dim the background without blur. Switching mini mode reuses existing account cards.
 

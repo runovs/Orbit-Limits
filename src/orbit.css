@@ -476,7 +476,11 @@ body:has(#settings[open])  .winter-snow::before,body:has(#settings[open]) .winte
 .compact.winter main::after{height:clamp(4px,3.2vh,12px);z-index:3}
 .compact .limit-foot time{color:var(--muted)}
 
-.compact.winter main{padding-bottom:clamp(7px,4vh,15px)}
+#notice:empty{display:none}
+.compact main{padding-bottom:0}
+.compact.winter main{padding-bottom:clamp(4px,3.2vh,12px)}
+.compact article.row{padding-block:clamp(5px,calc(12.5vh - 42px),10px)}
+html:has(body.compact){scrollbar-width:thin;scrollbar-color:#8887 transparent}
 .compact.winter .winter-snow{opacity:.52;z-index:4;top:46px;pointer-events:none}
 .compact.winter .row :is(.identity,.limit-head,.limit-foot,.forecast,.track,.avatar){position:relative;z-index:5}
 #stats.prepared:not([open]){display:block;position:fixed;visibility:hidden;pointer-events:none}
