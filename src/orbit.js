@@ -1863,31 +1863,16 @@ function panel15(id,title){
   const fail=()=>body.replaceChildren(node('p','',tr15('Не удалось получить данные','Data unavailable')));
   if(id==='news'){
     dialog.append(button(tr15('Понятно','Got it'),'newsDone',()=>dialog.close()));
-    const ver=$('repoLink').textContent.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0]||'1.5.0';
+    const ver=$('repoLink').textContent.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0]||'1.5.1';
     body.append(node('b','badge15','Orbit Limits '+ver+' · '+platform15));
     const groups=[
-      ['Аналитика','Analytics',[
-        ['Календарь за год с разбивкой по дням, неделям и месяцам, нарастающий итог и точный период за последние 24 часа.','Annual calendar with daily, weekly, monthly and cumulative views and an exact rolling 24-hour window.'],
-        ['Сравнение расхода за 15 минут, час и сутки. Общий запас по тарифам для обоих лимитов.','Compare 15-minute, hourly and daily usage. See remaining quota equivalents by plan and window.'],
-        ['Наведи курсор на график лимитов, чтобы увидеть время замера и оба остатка.','Hover over the quota graph for the exact time and both readings.']]],
-      ['Прогноз','Forecast',[
-        ['Знак ✦ отмечает рекомендуемый аккаунт. В режиме «Оба лимита» у недельного остатка двойной вес.','✦ marks the suggested account. Both quotas gives weekly remaining quota double weight.'],
-        ['Сортировка по прогнозу и индикатор уверенности от одной до трёх полосок.','Sort by forecast. One to three bars indicate confidence.'],
-        ...([[ 'В уведомлениях можно выбрать время предупреждения до исчерпания лимита.','Choose how early to warn about projected quota exhaustion.']])]],
-      ['Оформление','Appearance',[
-        ['Настройки разделены на вкладки. Добавлены дождь, листья и звёзды.','Settings now have tabs. New effects include rain, leaves and stars.'],
-        ['Пять акцентных цветов и плавное перемещение строк при изменении порядка.','Five accent colors and animated row reordering.'],
-        ...([
-          ['В мини-окне можно скрыть аватарки, шкалы, время сброса и прогнозы.','Choose whether avatars, bars, reset times and forecasts appear in mini mode.'],
-          ['Своя панель окна и горячие клавиши. Ctrl + Alt + O открывает Orbit, Ctrl + Alt + M переключает мини-режим.','Integrated Orbit title bar. Ctrl + Alt + O opens Orbit and Ctrl + Alt + M toggles mini mode.']])]],
-      ['Настройки и данные','Settings and data',[
-        ['Диагностика подключения, подсказки у настроек и полная история изменений этой версии.','Connection diagnostics, settings tips and full release notes for this version.'],
-        ...(unix15?[[ 'Резервные копии защищены паролем. Перед установкой Orbit проверяет подпись обновления.','Password-protected backups. Orbit verifies update signatures before installation.'],[ 'Несколько профилей, история на диске, уведомления, мини-режим, трей, автозапуск и SSH.','Multiple profiles, persistent history, notifications, mini mode, tray, start at login and SSH.']]:[
-          ['Зашифрованная копия настроек, групп, меток и статистики без данных входа. История открывается отдельно.','Encrypted backup of preferences, groups, labels and statistics without credentials. Archived history opens separately.'],
-          ['Исправлена проверка обновлений, которая пропускала два номера версий.','Fixed the update check skipping two version numbers.']])]]
+      ['Лимиты и статистика','Limits and statistics',[
+        ['После сброса Orbit запрашивает лимиты повторно. Если время уже прошло, а новых данных нет, появится «Ждём Codex».','Orbit checks quotas again after a reset. If the previous window has expired and no fresh reading is available, you’ll see “Awaiting Codex”.'],
+        ['У дневного пика теперь есть дата. При временной недоступности журналов Orbit сохраняет уже подсчитанные значения до закрытия приложения.','Daily peaks now include the date. If logs become temporarily unavailable, Orbit retains previous readings until the app exits.']]],
+      ['Интерфейс','Interface',[
+        ['В мини-режиме снег виден поверх строк. При смене режима карточки аккаунтов остаются на месте.','Snow is visible across mini mode rows. Switching modes now reuses account cards.'],
+        ['Оптимизировано первое открытие статистики и настроек. Фон диалогов затемняется без размытия.','Optimized initial opening of statistics and settings. Dialogs dim the background without blurring it.']]]
     ];
-    groups[2][2].push(['Multi-SSH позволяет следить за несколькими компьютерами одновременно. Добавь имена хостов из конфигурации SSH и при необходимости приостанови отдельные подключения.','Monitor multiple computers at once with Multi-SSH. Add hosts from your SSH configuration and pause individual connections as needed.']);
-    groups[2][2].push(['Меню профиля начинается с переименования и группы. «Обновить» запрашивает лимиты одного аккаунта. Кнопки окна теперь меняют тему вместе с приложением.','Rename and group actions come first. Refresh checks just one account. Window controls follow the theme animation.']);
     for(const [ru,en,items] of groups){
       const section=node('section'),list=node('ul');
       section.append(node('h3','',tr15(ru,en)),list);
@@ -2182,7 +2167,7 @@ function init15(){
   plusSettings();applyExtras();
   $('repoLink').textContent=$('repoLink').textContent.replace(' ↗',' · '+platform15+' ↗');
   const version=$('repoLink').textContent.match(/\d+\.\d+\.\d+/)?.[0];
-  if(version==='1.5.0'&&localStorage.getItem('orbit.seen')!==$('repoLink').textContent){
+  if(version==='1.5.1'&&localStorage.getItem('orbit.seen')!==$('repoLink').textContent){
     const show=()=>{
       if(compact||document.querySelector('dialog[open]')||document.hidden)return;
       clearInterval(timer);$('news15').click();localStorage.setItem('orbit.seen',$('repoLink').textContent);
