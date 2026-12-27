@@ -10,7 +10,7 @@
   <a href="src"><img alt="Rust" src="https://img.shields.io/badge/code-Rust-b95730?logo=rust" /></a>
   <a href="https://github.com/runovs/Orbit-Limits/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/runovs/Orbit-Limits/total?color=09846e" /></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-7057ca" /></a>
-  <a href="CHANGELOG-1.5.0.md#changes-since-141"><img alt="Changelog" src="https://img.shields.io/badge/notes-1.5.0-246782" /></a>
+  <a href="CHANGELOG-1.5.1.md#changes-since-150"><img alt="Changelog" src="https://img.shields.io/badge/notes-1.5.1-246782" /></a>
 </p>
 
 **Orbit Limits** is a desktop app for Windows, macOS and Linux that compares Codex usage across accounts. Each row shows the remaining five-hour and weekly allowances, local reset times and a countdown.
@@ -19,14 +19,14 @@
 
 | Platform | Architecture | Download |
 | --- | --- | --- |
-| **Windows** | x64 · Intel / AMD | [![Windows x64 Setup](docs/buttons/setup.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.0/Orbit-Limits-1.5.0-Windows-x64-Setup.exe) [![Windows x64 Portable](docs/buttons/portable.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.0/Orbit-Limits-1.5.0-Windows-x64-Portable.zip) |
-| **Windows** | x86 · 32-bit | [![Windows x86 Setup](docs/buttons/setup.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.0/Orbit-Limits-1.5.0-Windows-x86-Setup.exe) [![Windows x86 Portable](docs/buttons/portable.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.0/Orbit-Limits-1.5.0-Windows-x86-Portable.zip) |
-| **macOS** | Apple Silicon | [![macOS arm64 DMG](docs/buttons/dmg.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.0/Orbit-Limits-1.5.0-macOS-arm64.dmg) |
-| **macOS** | Intel | [![macOS x64 DMG](docs/buttons/dmg.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.0/Orbit-Limits-1.5.0-macOS-x64.dmg) |
-| **Linux** | x64 · Intel / AMD | [![Linux x64 DEB](docs/buttons/deb.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.0/Orbit-Limits-1.5.0-Linux-x64.deb) [![Linux x64 RPM](docs/buttons/rpm.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.0/Orbit-Limits-1.5.0-Linux-x64.rpm) [![Linux x64 TAR.GZ](docs/buttons/tar.gz.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.0/Orbit-Limits-1.5.0-Linux-x64.tar.gz) |
-| **Linux** | ARM64 | [![Linux arm64 DEB](docs/buttons/deb.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.0/Orbit-Limits-1.5.0-Linux-arm64.deb) [![Linux arm64 RPM](docs/buttons/rpm.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.0/Orbit-Limits-1.5.0-Linux-arm64.rpm) [![Linux arm64 TAR.GZ](docs/buttons/tar.gz.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.0/Orbit-Limits-1.5.0-Linux-arm64.tar.gz) |
+| **Windows** | x64 · Intel / AMD | [![Windows x64 Setup](docs/buttons/setup.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Windows-x64-Setup.exe) [![Windows x64 Portable](docs/buttons/portable.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Windows-x64-Portable.zip) |
+| **Windows** | x86 · 32-bit | [![Windows x86 Setup](docs/buttons/setup.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Windows-x86-Setup.exe) [![Windows x86 Portable](docs/buttons/portable.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Windows-x86-Portable.zip) |
+| **macOS** | Apple Silicon | [![macOS arm64 DMG](docs/buttons/dmg.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-macOS-arm64.dmg) |
+| **macOS** | Intel | [![macOS x64 DMG](docs/buttons/dmg.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-macOS-x64.dmg) |
+| **Linux** | x64 · Intel / AMD | [![Linux x64 DEB](docs/buttons/deb.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Linux-x64.deb) [![Linux x64 RPM](docs/buttons/rpm.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Linux-x64.rpm) [![Linux x64 TAR.GZ](docs/buttons/tar.gz.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Linux-x64.tar.gz) |
+| **Linux** | ARM64 | [![Linux arm64 DEB](docs/buttons/deb.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Linux-arm64.deb) [![Linux arm64 RPM](docs/buttons/rpm.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Linux-arm64.rpm) [![Linux arm64 TAR.GZ](docs/buttons/tar.gz.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Linux-arm64.tar.gz) |
 
-[All releases](https://github.com/runovs/Orbit-Limits/releases) · [Source code](src) · [Full changelog since 1.4.1](CHANGELOG-1.5.0.md#changes-since-141)
+[All releases](https://github.com/runovs/Orbit-Limits/releases) · [Source code](src) · [Full changelog since 1.5.0](CHANGELOG-1.5.1.md#changes-since-150)
 
 > [!NOTE]
 > Install [Codex CLI](https://developers.openai.com/codex/cli/) for local profiles. On 32-bit Windows, connect to a remote Codex instance over SSH.
@@ -123,14 +123,14 @@ The app is **ad hoc signed** without Developer ID or Apple notarization. If macO
 Debian, Ubuntu and compatible systems
 
 ```bash
-sudo apt install ./Orbit-Limits-1.5.0-Linux-x64.deb
+sudo apt install ./Orbit-Limits-1.5.1-Linux-x64.deb
 orbit-limits
 ```
 
 Fedora
 
 ```bash
-sudo dnf install ./Orbit-Limits-1.5.0-Linux-x64.rpm
+sudo dnf install ./Orbit-Limits-1.5.1-Linux-x64.rpm
 orbit-limits
 ```
 
@@ -138,7 +138,7 @@ Other distributions with glibc, GTK 3 and WebKitGTK 4.1
 
 ```bash
 mkdir -p "$HOME/.local/opt/orbit-limits"
-tar -xzf Orbit-Limits-1.5.0-Linux-x64.tar.gz -C "$HOME/.local/opt/orbit-limits"
+tar -xzf Orbit-Limits-1.5.1-Linux-x64.tar.gz -C "$HOME/.local/opt/orbit-limits"
 "$HOME/.local/opt/orbit-limits/usr/bin/orbit-limits"
 ```
 
@@ -171,13 +171,13 @@ Choose **Windows Setup** for shortcuts or extract the entire **Portable ZIP** in
 
 Connect the current Codex session or click **Add account** to sign in through OpenAI. Usage refreshes every 1–60 seconds depending on your settings. Orbit slows down requests after errors.
 
-**Moving from early preview builds released before 1.0.0?** Install stable 1.5.0 manually once. Keep your portable Data folder private and in place.
+**Moving from early preview builds released before 1.0.0?** Install stable 1.5.1 manually once. Keep your portable Data folder private and in place.
 
 ## Security
 
 Orbit verifies the Ed25519 signature of each in-app update before replacing the executable. The signature covers the version and the executable. If verification fails, Orbit stops the update.
 
-The Windows installers and Portable executables for 1.5.0 have no Authenticode signature. Windows may show an unknown publisher warning. Download builds from [GitHub Releases](https://github.com/runovs/Orbit-Limits/releases).
+The Windows installers and Portable executables for 1.5.1 have no Authenticode signature. Windows may show an unknown publisher warning. Download builds from [GitHub Releases](https://github.com/runovs/Orbit-Limits/releases).
 
 ## Updates
 
