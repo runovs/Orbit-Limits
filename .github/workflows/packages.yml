@@ -22,11 +22,11 @@ jobs:
           rustup target add aarch64-apple-darwin
           sed -i '' -e 's/arch=x64/arch=arm64/' -e 's/xcrun clang /xcrun clang -arch arm64 /' -e 's/cargo rustc --release/cargo rustc --target aarch64-apple-darwin --release/' -e 's|cp target/release/|cp target/aarch64-apple-darwin/release/|' ports/package.sh
           sh ports/package.sh
-          lipo -verify_arch arm64 target/aarch64-apple-darwin/release/orbit-limits
+          lipo target/aarch64-apple-darwin/release/orbit-limits -verify_arch arm64
           hdiutil verify dist/*.dmg
           hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/check" dist/*.dmg
           codesign --verify --deep --strict "$RUNNER_TEMP/check/Orbit Limits.app"
-          lipo -verify_arch arm64 "$RUNNER_TEMP/check/Orbit Limits.app/Contents/MacOS/orbit-limits"
+          lipo "$RUNNER_TEMP/check/Orbit Limits.app/Contents/MacOS/orbit-limits" -verify_arch arm64
           hdiutil detach "$RUNNER_TEMP/check"
       - uses: actions/upload-artifact@v4
         with:
