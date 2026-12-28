@@ -186,6 +186,9 @@ static void reveal(){
     setViewVisible(IsWindowVisible(window)&&!IsIconic(window));
     KillTimer(window,42);KillTimer(window,43);
     if(cover){DestroyWindow(cover);cover=nullptr;}
+    // Initialize keyboard focus before the first interaction, never on a background launch.
+    if(controller && GetForegroundWindow()==window && !IsIconic(window) && IsWindowVisible(window))
+        controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
 }
 __CRT_UUID_DECL(ICoreWebView2WebMessageReceivedEventHandler,0x57213f19,0x00e6,0x49fa,0x8e,0x07,0x89,0x8e,0xa0,0x1e,0xcb,0xd2)
 static struct Painted : Handler<ICoreWebView2WebMessageReceivedEventHandler>{
@@ -440,6 +443,15 @@ extern "C" void wait_previous(DWORD pid){
 }
 extern "C" void desktop(const wchar_t* url,const wchar_t* data) {
     dashboard=url;webData=data;
+    // Avoid first-interaction GPU stalls in the embedded Windows view.
+    // Respect explicit WebView2 configuration, including diagnostic flags.
+    constexpr auto argsKey = L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+    wchar_t flags[4096]{};
+    DWORD copied = GetEnvironmentVariableW(argsKey, flags, ARRAYSIZE(flags));
+    if (copied + 32 < ARRAYSIZE(flags) && !wcsstr(flags,L"--enable-gpu") && !wcsstr(flags,L"--disable-gpu")) {
+        lstrcatW(flags, copied ? L" --disable-gpu-rasterization" : L"--disable-gpu-rasterization");
+        SetEnvironmentVariableW(argsKey, flags);
+    }
     SetEnvironmentVariableW(L"WEBVIEW2_DEFAULT_BACKGROUND_COLOR",L"FF181818");
     auto setDpi=reinterpret_cast<decltype(&SetProcessDpiAwarenessContext)>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"SetProcessDpiAwarenessContext"));
     if(!setDpi || !setDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) SetProcessDPIAware();

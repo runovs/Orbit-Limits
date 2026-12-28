@@ -10,7 +10,7 @@
   <a href="src"><img alt="Rust" src="https://img.shields.io/badge/code-Rust-b95730?logo=rust" /></a>
   <a href="https://github.com/runovs/Orbit-Limits/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/runovs/Orbit-Limits/total?color=09846e" /></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-7057ca" /></a>
-  <a href="CHANGELOG-1.5.1.md"><img alt="Changelog" src="https://img.shields.io/badge/notes-1.5.1-246782" /></a>
+  <a href="CHANGELOG-1.5.2.md"><img alt="Changelog" src="https://img.shields.io/badge/notes-1.5.2-246782" /></a>
 </p>
 
 **Orbit Limits** показывает, сколько лимита Codex осталось у каждого аккаунта и когда он восстановится. В одной таблице видны оба периода — 5 часов и 7 дней. Рядом с процентами указаны местное время сброса и обратный отсчёт.
@@ -19,14 +19,14 @@
 
 | Система | Процессор | Скачать |
 | --- | --- | --- |
-| **Windows** | x64 · Intel / AMD | [![Windows x64 Установщик](docs/buttons/setup-ru.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Windows-x64-Setup.exe) [![Windows x64 Portable](docs/buttons/portable.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Windows-x64-Portable.zip) |
-| **Windows** | x86 · 32-bit | [![Windows x86 Установщик](docs/buttons/setup-ru.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Windows-x86-Setup.exe) [![Windows x86 Portable](docs/buttons/portable.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Windows-x86-Portable.zip) |
-| **macOS** | Apple Silicon | [![macOS arm64 DMG](docs/buttons/dmg.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-macOS-arm64.dmg) |
-| **macOS** | Intel | [![macOS x64 DMG](docs/buttons/dmg.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-macOS-x64.dmg) |
-| **Linux** | x64 · Intel / AMD | [![Linux x64 DEB](docs/buttons/deb.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Linux-x64.deb) [![Linux x64 RPM](docs/buttons/rpm.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Linux-x64.rpm) [![Linux x64 TAR.GZ](docs/buttons/tar.gz.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Linux-x64.tar.gz) |
-| **Linux** | ARM64 | [![Linux arm64 DEB](docs/buttons/deb.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Linux-arm64.deb) [![Linux arm64 RPM](docs/buttons/rpm.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Linux-arm64.rpm) [![Linux arm64 TAR.GZ](docs/buttons/tar.gz.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.1/Orbit-Limits-1.5.1-Linux-arm64.tar.gz) |
+| **Windows** | x64 · Intel / AMD | [![Windows x64 Установщик](docs/buttons/setup-ru.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.2/Orbit-Limits-1.5.2-Windows-x64-Setup.exe) [![Windows x64 Portable](docs/buttons/portable.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.2/Orbit-Limits-1.5.2-Windows-x64-Portable.zip) |
+| **Windows** | x86 · 32-bit | [![Windows x86 Установщик](docs/buttons/setup-ru.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.2/Orbit-Limits-1.5.2-Windows-x86-Setup.exe) [![Windows x86 Portable](docs/buttons/portable.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.2/Orbit-Limits-1.5.2-Windows-x86-Portable.zip) |
+| **macOS** | Apple Silicon | [![macOS arm64 DMG](docs/buttons/dmg.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.2/Orbit-Limits-1.5.2-macOS-arm64.dmg) |
+| **macOS** | Intel | [![macOS x64 DMG](docs/buttons/dmg.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.2/Orbit-Limits-1.5.2-macOS-x64.dmg) |
+| **Linux** | x64 · Intel / AMD | [![Linux x64 DEB](docs/buttons/deb.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.2/Orbit-Limits-1.5.2-Linux-x64.deb) [![Linux x64 RPM](docs/buttons/rpm.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.2/Orbit-Limits-1.5.2-Linux-x64.rpm) [![Linux x64 TAR.GZ](docs/buttons/tar.gz.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.2/Orbit-Limits-1.5.2-Linux-x64.tar.gz) |
+| **Linux** | ARM64 | [![Linux arm64 DEB](docs/buttons/deb.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.2/Orbit-Limits-1.5.2-Linux-arm64.deb) [![Linux arm64 RPM](docs/buttons/rpm.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.2/Orbit-Limits-1.5.2-Linux-arm64.rpm) [![Linux arm64 TAR.GZ](docs/buttons/tar.gz.svg)](https://github.com/runovs/Orbit-Limits/releases/download/v1.5.2/Orbit-Limits-1.5.2-Linux-arm64.tar.gz) |
 
-[Все версии](https://github.com/runovs/Orbit-Limits/releases) · [Исходный код](src) · [Все изменения с 1.5.0](CHANGELOG-1.5.1.md)
+[Все версии](https://github.com/runovs/Orbit-Limits/releases) · [Исходный код](src) · [Все изменения с 1.5.0](CHANGELOG-1.5.2.md)
 
 > [!NOTE]
 > Для локальных профилей установи [Codex CLI](https://developers.openai.com/codex/cli/). На 32-битной Windows подключи удалённый Codex по SSH.
@@ -123,14 +123,14 @@ Orbit привязывает профиль к первой полученной
 Debian, Ubuntu и совместимые системы
 
 ```bash
-sudo apt install ./Orbit-Limits-1.5.1-Linux-x64.deb
+sudo apt install ./Orbit-Limits-1.5.2-Linux-x64.deb
 orbit-limits
 ```
 
 Fedora
 
 ```bash
-sudo dnf install ./Orbit-Limits-1.5.1-Linux-x64.rpm
+sudo dnf install ./Orbit-Limits-1.5.2-Linux-x64.rpm
 orbit-limits
 ```
 
@@ -138,7 +138,7 @@ orbit-limits
 
 ```bash
 mkdir -p "$HOME/.local/opt/orbit-limits"
-tar -xzf Orbit-Limits-1.5.1-Linux-x64.tar.gz -C "$HOME/.local/opt/orbit-limits"
+tar -xzf Orbit-Limits-1.5.2-Linux-x64.tar.gz -C "$HOME/.local/opt/orbit-limits"
 "$HOME/.local/opt/orbit-limits/usr/bin/orbit-limits"
 ```
 
@@ -165,7 +165,7 @@ $env:ORBIT_SSH_HOST = "my-codex-pc"
 
 
 
-**Переход с ранних тестовых сборок до выхода 1.0.0.** Один раз установи стабильную версию 1.5.1 вручную. Закрой Orbit и сохрани папку Data, если используешь Portable. Дальше обновления будут приходить автоматически.
+**Переход с ранних тестовых сборок до выхода 1.0.0.** Один раз установи стабильную версию 1.5.2 вручную. Закрой Orbit и сохрани папку Data, если используешь Portable. Дальше обновления будут приходить автоматически.
 
 Установщик Orbit-Limits-Setup.exe создаёт ярлыки в меню «Пуск» и на рабочем столе. Для портативной версии распакуй Orbit-Limits-Portable.zip целиком. Файл portable.ini включает хранение настроек и дополнительных профилей в папке Data рядом с EXE. В этой папке есть данные авторизации, храни её приватно. Перед запуском другой версии закрой текущее окно Orbit. Запусти orbit-limits.exe рядом с WebView2Loader.dll. Нужны WebView2 Runtime и Codex CLI. Если Codex не найден, укажи путь к codex.exe в переменной среды ORBIT_CODEX_EXE.
 
@@ -177,7 +177,7 @@ $env:ORBIT_SSH_HOST = "my-codex-pc"
 
 Перед заменой программы Orbit проверяет подпись Ed25519 встроенного обновления. Подпись охватывает номер версии и содержимое EXE. Если проверка не пройдена, Orbit останавливает обновление.
 
-Установщики и исполняемые файлы Portable версии 1.5.1 не имеют подписи Windows Authenticode. Windows может предупредить о неизвестном издателе. Скачивайте сборки из [релизов на GitHub](https://github.com/runovs/Orbit-Limits/releases).
+Установщики и исполняемые файлы Portable версии 1.5.2 не имеют подписи Windows Authenticode. Windows может предупредить о неизвестном издателе. Скачивайте сборки из [релизов на GitHub](https://github.com/runovs/Orbit-Limits/releases).
 
 ## Автообновление
 

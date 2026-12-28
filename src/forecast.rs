@@ -11,7 +11,7 @@ pub fn assess(rows:&[Value],col:usize,now:u64)->Option<(u64,u8)>{
     let last=rows.last()?;
     let left=last[col].as_f64()?;
     let reset=last[col+2].as_u64()?;
-    if left<=0. || reset<=now || last[0].as_u64()?+1800<now{return None}
+    if left<=0. || left>=100. || reset<=now || last[0].as_u64()?+1800<now{return None}
     let half=if col==1{1800.0}else{21600.0};
     let mut slow=0.;
     let mut fast=0.;
@@ -30,6 +30,7 @@ pub fn assess(rows:&[Value],col:usize,now:u64)->Option<(u64,u8)>{
         let gap=end-t;
         // Don't distribute missing usage over offline time or across resets.
         let Some(r)=row[col+2].as_u64() else{break};
+        if p<prev || r<=end || r.abs_diff(boundary)>60 {break}
         if gap>0 && gap<=3600 && p>=prev && p<=100. && r>end && r.abs_diff(boundary)<=60 {
             let age=(now-end) as f64+gap as f64/2.;
             let w=(-age/half).exp2();

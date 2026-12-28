@@ -1,4 +1,10 @@
 #![cfg_attr(windows,windows_subsystem = "windows")]
+// build.ps1 links these sources as a separate object. Keep Cargo's
+// dependency tracking aware of changes even when the object path is stable.
+#[cfg(windows)]
+const _: &[u8] = include_bytes!("window.cpp");
+#[cfg(windows)]
+const _: &[u8] = include_bytes!("tray.h");
 #[cfg(unix)] mod portable;
 #[cfg(unix)] mod unix;
 #[cfg(unix)] use unix::{cli,vault,current_efs,local_root};

@@ -349,8 +349,9 @@ const dateFormat = () => new Intl.DateTimeFormat(lang, {
 });
 
 let timestamp = dateFormat();
-function resetLabel(reset){
+function resetLabel(reset,estimated=false){
   if(reset*1000<=Date.now())return lang==='en'?'Awaiting Codex':'Ждём Codex';
+  if(estimated)return '↻ ≈ '+countdown(reset);
   return document.body.classList.contains('compact') ? '↻ '+countdown(reset) : timestamp.format(reset*1000)+' · '+countdown(reset);
 }
 function countdown(seconds) {
@@ -404,18 +405,20 @@ function limit(id,label,data,weekly=false) {
   foot.append(node('span', '', known || stale ? '' : t('Нет данных')));
   const reset = data?.reset;
   if (reset && Number.isFinite(new Date(reset * 1000).getTime())) {
-    const time = node('time', '', resetLabel(reset));
+    const time = node('time', '', resetLabel(reset,data.estimated));
+    if(data.estimated)time.dataset.estimated='1';
     time.title = stale ? (lang==='en'?'Codex has not supplied a new reset time yet':'Codex пока не сообщил новое время сброса') : t('Сброс ') + timestamp.format(reset * 1000);
+    if(data.estimated)time.title=lang==='en'?'Estimate from observed recovery. Codex has no fixed date yet.':'Оценка от момента восстановления. Codex пока не зафиксировал дату.';
     if(stale)time.dataset.expired='1';
     time.dateTime = new Date(reset * 1000).toISOString();
     time.dataset.reset = reset;
     foot.append(time);
   } else {
-    foot.append(node('span', '', t('Сброс неизвестен')));
+    foot.append(node('span', '', percent===100?(lang==='en'?'Full quota':'Лимит полный'):t('Сброс неизвестен')));
   }
   section.append(head, track, foot);
   const state=snapshots.get(id),eta=data?.eta;
-  if(known&&percent>0&&reset>Date.now()/1000&&!state?.error){
+  if(known&&percent>0&&percent<100&&reset>Date.now()/1000&&!state?.error){
     const en=lang==='en';
     const valid=navigator.onLine&&eta>Date.now()/1000;
     const label=!valid?(en?'Learning usage':'Копим данные'):eta>=reset?
@@ -1134,7 +1137,7 @@ function toggleMini(){
   syncWindow();
   // Preserve avatars, animated counters and menu handlers when resizing.
   document.querySelectorAll('time[data-reset]').forEach(time=>{
-    time.textContent=resetLabel(+time.dataset.reset);
+    time.textContent=resetLabel(+time.dataset.reset,!!time.dataset.estimated);
   });
 }
 $('miniToggle').onclick=toggleMini;
@@ -1262,11 +1265,11 @@ async function efsStatus(enable=false){
 }
 $('efsEnable').onclick=()=>efsStatus(true);
 $('preferences').onclick = () => {
-  if(!$('efsStatus').textContent)efsStatus();
+
   $('preferences').classList.add('active');
   $('resetStatus').textContent='';
   $('settings').showModal();
-  if($('efsStatus').textContent)requestAnimationFrame(()=>efsStatus());
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{if($('settings').open)efsStatus()}));
 };
 function dismiss() {
   $('preferences').classList.remove('active');
@@ -1323,7 +1326,7 @@ setInterval(() => {
   }
   document.querySelectorAll('time[data-reset]').forEach(time => {
     const reset = Number(time.dataset.reset);
-    time.textContent = resetLabel(reset);
+    time.textContent = resetLabel(reset,!!time.dataset.estimated);
   });
 }, 10000);
 
@@ -1648,18 +1651,6 @@ $('limitTab').onclick=()=>{statsMode='limits';drawStats();loadStats()};
 
 requestAnimationFrame(()=>requestAnimationFrame(()=>{
   desktopBridge?.postMessage('orbit-painted');
-  (window.requestIdleCallback||window.setTimeout)(()=>{
-    const panel=$('settings');
-    if(!panel.open){
-      for(const dialog of [panel,$('stats')]){
-        if(dialog.open)continue;
-        dialog.classList.add('prepared');
-        void dialog.offsetHeight;
-      }
-      document.fonts?.load('700 22px Manrope');
-      efsStatus();
-    }
-  },{timeout:800});
 }));
 
 $('resetPrefs').onclick=()=>$('resetConfirm').showModal();
@@ -1863,15 +1854,15 @@ function panel15(id,title){
   const fail=()=>body.replaceChildren(node('p','',tr15('Не удалось получить данные','Data unavailable')));
   if(id==='news'){
     dialog.append(button(tr15('Понятно','Got it'),'newsDone',()=>dialog.close()));
-    const ver=$('repoLink').textContent.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0]||'1.5.1';
+    const ver=$('repoLink').textContent.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0]||'1.5.2';
     body.append(node('b','badge15','Orbit Limits '+ver+' · '+platform15));
     const groups=[
-      ['Лимиты и статистика','Limits and statistics',[
-        ['После сброса Orbit запрашивает лимиты повторно. Если время уже прошло, а новых данных нет, появится «Ждём Codex».','Orbit checks quotas again after a reset. If the previous window has expired and no fresh reading is available, you’ll see “Awaiting Codex”.'],
-        ['У дневного пика теперь есть дата. При временной недоступности журналов Orbit сохраняет уже подсчитанные значения до закрытия приложения.','Daily peaks now include the date. If logs become temporarily unavailable, Orbit retains previous readings until the app exits.']]],
+      ['Лимиты и прогноз','Quotas and forecasts',[
+        ['Если при 100% дата сброса сдвигается при каждом опросе, ≈ показывает оценку от замеченного восстановления. Без точки отсчёта появится «Лимит полный».','When the reset keeps moving at 100%, ≈ marks an estimate from the observed recovery. Without a starting point, Orbit shows “Full quota”.'],
+        ['После восстановления прогноз строится по новому расходу. При 100% прогноз скрыт.','Forecasts use fresh usage after a reset and stay hidden at 100%.']]],
       ['Интерфейс','Interface',[
-        ['В мини-режиме снег виден поверх строк. Убрана лишняя прокрутка в небольших окнах. При смене режима карточки аккаунтов остаются на месте.','Snow is visible across mini mode rows. Removed unnecessary scrolling in small windows. Switching modes now reuses account cards.'],
-        ['Оптимизировано первое открытие статистики и настроек. Фон диалогов затемняется без размытия.','Optimized initial opening of statistics and settings. Dialogs dim the background without blurring it.']]]
+        ['В мини-режиме шкалы выровнены даже при отсутствии прогноза. Убрана лишняя подготовка скрытых окон.','Mini mode keeps bars aligned when a forecast is missing. Removed extra layout work for hidden dialogs.'],
+        ['В Windows изменена отрисовка для ускорения первого открытия меню.','Updated rendering on Windows to reduce pauses when opening menus for the first time.']]]
     ];
     for(const [ru,en,items] of groups){
       const section=node('section'),list=node('ul');
@@ -2167,7 +2158,7 @@ function init15(){
   plusSettings();applyExtras();
   $('repoLink').textContent=$('repoLink').textContent.replace(' ↗',' · '+platform15+' ↗');
   const version=$('repoLink').textContent.match(/\d+\.\d+\.\d+/)?.[0];
-  if(version==='1.5.1'&&localStorage.getItem('orbit.seen')!==$('repoLink').textContent){
+  if(version==='1.5.2'&&localStorage.getItem('orbit.seen')!==$('repoLink').textContent){
     const show=()=>{
       if(compact||document.querySelector('dialog[open]')||document.hidden)return;
       clearInterval(timer);$('news15').click();localStorage.setItem('orbit.seen',$('repoLink').textContent);

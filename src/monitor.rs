@@ -163,6 +163,30 @@ fn record(m:&mut Monitor,id:&str,mut data:Value,at:u64)->Value{
     let en=opts["en"]==true;
     bootstrap_hours(&mut m.history[id]);
     let points=m.history[id]["points"].as_array_mut().unwrap();
+    // Idle Codex sessions may return now + window on every poll.
+    // Reuse the first observed recovery, including old sliding history.
+    for (col,key,span) in [(1,"five",18000u64),(2,"week",604800u64)] {
+        let w=&mut data["windows"][key];
+        if w["remaining"].as_f64()!=Some(100.) ||
+            !w["reset"].as_u64().is_some_and(|r|r.abs_diff(at+span)<=5){continue}
+        let mut start=at;
+        let mut anchor=None;
+        for row in points.iter().rev(){
+            let Some(t)=row[0].as_u64() else{break};
+            if row[col].as_f64()!=Some(100.){
+                if row[col].as_f64().is_some_and(|v|v<100.) && start.saturating_sub(t)<=300{
+                    anchor=Some(start+span);
+                }
+                break
+            }
+            let Some(r)=row[col+2].as_u64() else{break};
+            if r.abs_diff(t+span)>5 {anchor=Some(r);break}
+            start=t;
+            if at.saturating_sub(start)>=span{break}
+        }
+        w["reset"]=json!(anchor.filter(|&r|r>at));
+        w["estimated"]=json!(true);
+    }
     let w=&data["windows"];
     let mut sample=json!([at,w["five"]["remaining"],w["week"]["remaining"],w["five"]["reset"],w["week"]["reset"]]);
     let mut alerts=Vec::new();
@@ -335,6 +359,22 @@ mod tests {
     use super::*;
     fn sample(email:&str,remaining:u32)->Value{
         json!({"identity":{"email":email},"windows":{"five":{"remaining":remaining,"reset":20000}}})
+    }
+    #[test]
+    fn idle_week_does_not_slide(){
+        let mut m=Monitor{history:json!({}),..Default::default()};
+        let mut read=|t,n,r|{
+            let mut d=sample("idle@example.org",100);
+            d["windows"]["week"]=json!({"remaining":n,"reset":r});
+            record(&mut m,"current",d,t)["windows"]["week"].clone()
+        };
+        read(100,53,500000);
+        read(110,100,604910);
+        let idle=read(110+43200,100,604910+43200);
+        assert_eq!(idle["reset"],604910);
+        assert_eq!(idle["estimated"],true);
+        assert!(idle["eta"].is_null());
+        assert_eq!(read(43320,98,648110)["reset"],648110);
     }
     #[test]
     fn expired_then_early_reset(){
