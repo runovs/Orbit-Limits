@@ -2,7 +2,7 @@ name: Desktop packages
 on:
   workflow_dispatch:
   push:
-    branches: [build-150]
+    branches: [cross-152]
 permissions:
   contents: read
 jobs:
@@ -11,65 +11,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+        os: [macos-26-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - if: runner.os == 'Linux'
+      - name: Build ARM64 DMG on Intel
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-tools libgtk-3-dev libwebkit2gtk-4.1-dev rpm xvfb xauth
-      - name: Test core and package the unmodified desktop
-        run: sh ports/package.sh
-      - if: runner.os == 'Linux'
-        name: Validate DEB and run the GTK window
-        env:
-          LIBGL_ALWAYS_SOFTWARE: "1"
-        run: |
-          dpkg-deb --contents dist/*.deb
-          python3 tests/probe.py
-          cargo build --locked
-          xvfb-run -a dbus-run-session -- sh -ec 'printf ci-only | gnome-keyring-daemon --unlock --components=secrets; python3 tests/launch.py target/debug/orbit-limits'
-      - if: runner.os == 'macOS'
-        name: Verify DMG and run the WKWebView window
-        run: |
-          hdiutil verify dist/*.dmg
-          python3 tests/probe.py
-          xcrun clang -fobjc-arc -fblocks -c ports/window.m -o window.o
-          cargo rustc --locked --bin orbit-limits -- -C "link-arg=$PWD/window.o" -l framework=Carbon -l framework=Cocoa -l framework=WebKit
-          codesign -f -s - target/debug/orbit-limits
-          db="$RUNNER_TEMP/orbit-ci.keychain"
-          security create-keychain -p ci-only "$db"
-          trap 'security delete-keychain "$db"' EXIT
-          security unlock-keychain -p ci-only "$db"
-          security list-keychains -d user -s "$db"
-          security default-keychain -d user -s "$db"
-          python3 tests/launch.py target/debug/orbit-limits
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Orbit-preview-${{ matrix.os }}
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 3
-  fedora:
-    timeout-minutes: 14
-    runs-on: ubuntu-24.04
-    container: fedora:44
-    steps:
-      - run: dnf install -y perl git gcc rust cargo pkgconf-pkg-config gtk3-devel webkit2gtk4.1-devel rpm-build tar gzip
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Test core, build Fedora RPM and inspect its contents
-        run: |
+          rustup target add aarch64-apple-darwin
+          sed -i '' -e 's/arch=x64/arch=arm64/' -e 's/xcrun clang /xcrun clang -arch arm64 /' -e 's/cargo rustc --release/cargo rustc --target aarch64-apple-darwin --release/' -e 's|cp target/release/|cp target/aarch64-apple-darwin/release/|' ports/package.sh
           sh ports/package.sh
-          rpm -qpl dist/*.rpm
-
+          lipo -verify_arch arm64 target/aarch64-apple-darwin/release/orbit-limits
+          hdiutil verify dist/*.dmg
+          hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/check" dist/*.dmg
+          codesign --verify --deep --strict "$RUNNER_TEMP/check/Orbit Limits.app"
+          lipo -verify_arch arm64 "$RUNNER_TEMP/check/Orbit Limits.app/Contents/MacOS/orbit-limits"
+          hdiutil detach "$RUNNER_TEMP/check"
       - uses: actions/upload-artifact@v4
         with:
-          name: Orbit-preview-fedora
-          path: dist/*
+          name: mac-arm64-cross
+          path: dist/*arm64.dmg
           if-no-files-found: error
-          retention-days: 3
