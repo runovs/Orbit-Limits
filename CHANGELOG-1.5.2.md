@@ -111,4 +111,4 @@ Unlock the system keychain for additional profiles. Linux uses `notify-send` for
 
 
 
-[Все изменения в коде · Full diff](https://github.com/runovs/Orbit-Limits/compare/v1.5.0...v1.5.2)
+[Все изменения в коде · Full diff](https://github.com/runovs/Orbit-Limits/compare/v1.5.1...v1.5.2)
